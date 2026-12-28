@@ -23,3 +23,9 @@ fps_limit	60
 fps_limit_present	1
 # Built-in Atmosphère gameplay cheat suite (God Mode, Infinite HP/FP/Stamina, Flasks, Runes, One-Hit Kill).
 cheats	cheats/AE47A0F46AFA8322.txt
+# The dynamic resolution reads the GPU time between timestamp reports. With one time for a whole submission, two reports of the same submission read 0.
+gpu_timestamps	segment
+# Phones and handhelds of 12 GB or less: pools of 256 MiB or more take memory only where they are used (pool 1 is 896 MiB), and the texture cache never outgrows
+# the game's own graphics memory (pools 1 and 3, 2688 MiB together), which leaves everything the game holds in it.
+low_ram_place_part_mb	256
+low_ram_img_cache_max_mb	2688
