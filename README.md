@@ -1,8 +1,26 @@
 <p align="center"><img src="images/elden-native.svg" alt="Elden Native gold sword icon" width="128"></p>
 
-# Elden Native
+# Elden Native Thor
 
-**[Download Elden Native for Android](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/latest)
+A fork of [Elden Native](https://github.com/0xm3trix/elden-native) 0.30 by 0xm3trix, with changes aimed at handhelds with a 120 Hz screen and an Adreno 740, such as the AYN Thor.
+
+**[Download Elden Native Thor for Android](https://github.com/Russianranger/elden-native/releases/latest/download/Elden-Native.apk)** · [Release notes and checksum](https://github.com/Russianranger/elden-native/releases/latest)
+
+## What this fork changes
+
+Nothing here has been measured on an AYN Thor yet: [THOR.md](THOR.md) says what to look for. The changes are for the Switch 2 edition, and its settings are under **Performance**.
+
+- **The hold at 30 FPS on 120 Hz screens.** With **60 FPS timing** on and the frame rate cap at 60, the app tries a different way of handing over frames for a few seconds and keeps it only while frames come at least 6% faster. The original app does something similar on 60 Hz screens only.
+- **An even 40 FPS.** A cap of 40 or 45 asks for the screen's 120 Hz mode, where every frame at 40 stays for three refreshes. Set the device's own refresh rate to 120 Hz, or it stays at 60.
+- **Console mode (experimental).** **Picture → Console mode** runs the game's handheld mode with a 3D picture of 1536 × 864, 1280 × 720 or 960 × 540. Menus and text stay at 1080p. Based on work by [s7oth](https://github.com/0xm3trix/elden-native/pull/14), who measured it on an Odin 3. Go back to **Docked** if the picture shimmers or looks wrong.
+- **Dynamic resolution sees real GPU times.** The picture can get softer in heavy scenes in exchange for speed. **Advanced → GPU timing → Per submission** brings the old behavior back.
+- **Less memory on devices with 12 GB or less.**
+
+### Coming from the original app
+
+This fork has its own app ID and signing key, so it installs beside the original instead of updating it. Back up your save there (**Saves → Back up saves**), add and prepare the game here, then import the backup. Later releases of this fork update it in place.
+
+Please report problems with this fork here, not to the original project.
 
 Play **Elden Ring** on Android using either the **Nintendo Switch 2** or **PlayStation 4** edition, all within a single APK.
 
@@ -41,7 +59,7 @@ Elden Native features on-device game preparation, custom mobile touch controls, 
 
 ## Install Elden Native
 
-1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk).
+1. [Download Elden-Native.apk](https://github.com/Russianranger/elden-native/releases/latest/download/Elden-Native.apk).
 2. Open the APK and allow installation from this source if prompted.
 3. Tap **Install**, then **Open**.
 
@@ -91,6 +109,8 @@ Versions **1.00** and **1.17** use separate saves. A PS4 save backup ZIP include
 
 ## Credits
 
+- [Elden Native](https://github.com/0xm3trix/elden-native) by 0xm3trix — The project this is a fork of.
+- [s7oth](https://github.com/0xm3trix/elden-native/pull/14) — Handheld mode and the 120 Hz request for 40 FPS.
 - [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) — Nintendo Switch 2 runtime.
 - [Daedalus](https://github.com/erickmendes22/Elden-Ring-Daedalus-Android) — PlayStation 4 runtime.
 - [MaliBridge](https://github.com/ASEbrahim/MaliBridge) — Experimental Mali GPU compatibility.
