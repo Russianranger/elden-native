@@ -8,12 +8,12 @@ A fork of [Elden Native](https://github.com/0xm3trix/elden-native) 0.30 by 0xm3t
 
 ## What this fork changes
 
-Nothing here has been measured on an AYN Thor yet: [THOR.md](THOR.md) says what to look for. The changes are for the Switch 2 edition, and its settings are under **Performance**.
+[THOR.md](THOR.md) says what has been seen on an AYN Thor so far and what to look for. The changes are for the Switch 2 edition, and its settings are under **Performance**.
 
+- **Picture fixes.** Sparks, dust and some smoke are drawn whole; half of each was missing along its diagonal. Pictures the game composes while it runs have the right colors from the first start, instead of after a restart.
 - **The hold at 30 FPS on 120 Hz screens.** With **60 FPS timing** on and the frame rate cap at 60, the app tries a different way of handing over frames for a few seconds and keeps it only while frames come at least 6% faster. The original app does something similar on 60 Hz screens only.
-- **An even 40 FPS.** A cap of 40 or 45 asks for the screen's 120 Hz mode, where every frame at 40 stays for three refreshes. Set the device's own refresh rate to 120 Hz, or it stays at 60.
-- **Console mode (experimental).** **Picture → Console mode** runs the game's handheld mode with a 3D picture of 1536 × 864, 1280 × 720 or 960 × 540. Menus and text stay at 1080p. Based on work by [s7oth](https://github.com/0xm3trix/elden-native/pull/14), who measured it on an Odin 3. Go back to **Docked** if the picture shimmers or looks wrong.
-- **Dynamic resolution sees real GPU times.** The picture can get softer in heavy scenes in exchange for speed. **Advanced → GPU timing → Per submission** brings the old behavior back.
+- **An even 40 FPS.** A cap of 40 or 45 lifts the game's own wait for 30 FPS and asks for the screen's 120 Hz mode, where every frame at 40 stays for three refreshes. Set the device's own refresh rate to 120 Hz, or it stays at 60.
+- **Console mode (experimental).** **Picture → Console mode** runs the game's handheld mode with a 3D picture of 1536 × 864, 1280 × 720 or 960 × 540, smoothed over several frames as the game expects. Menus and text stay at 1080p. Based on work by [s7oth](https://github.com/0xm3trix/elden-native/pull/14), who measured it on an Odin 3. Go back to **Docked** if the picture looks wrong.
 - **Less memory on devices with 12 GB or less.**
 
 ### Coming from the original app

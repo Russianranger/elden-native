@@ -16,8 +16,8 @@ import zipfile
 # update an app signed with another key, so it installs beside the original instead of over it.
 FORK_ID = "dev.eldennative.android.thor"
 FORK_LABEL = "Elden Native Thor"
-VERSION = "0.30.1"
-VERSION_CODE = 3001  # major * 100000 + minor * 100 + patch
+VERSION = "0.30.2"
+VERSION_CODE = 3002  # major * 100000 + minor * 100 + patch
 
 root = Path(__file__).resolve().parent
 out = root / "draft"
