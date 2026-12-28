@@ -809,6 +809,7 @@ final class SidePanel extends FrameLayout {
         }
         box.addView(caps);
         if (Prefs.limited(game()) && Prefs.presentOnly(game())) note(Prefs.PRESENT_ONLY_NOTE());   // fps_limit_present: the limit paces the presents only
+        if (EldenResolution.supports(game())) note(Tx.s(R.string.er_cap_note));   // (DM_ER_TIMING is set at the start)
         if ("0400F5802371E000".equals(game())) qualityPanel();
         if (Prefs.fullSpeed(game())) {   // Full game speed at low frame rates: sead's controller at the measured rate, or late frames skipped (Game settings has the same), live in the host
             android.widget.CheckBox full = new android.widget.CheckBox(act);

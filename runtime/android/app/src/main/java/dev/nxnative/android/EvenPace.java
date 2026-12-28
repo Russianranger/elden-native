@@ -16,6 +16,12 @@ final class EvenPace {
         return 60 % limit != 0;
     }
 
+    /**
+     * Whether Elden Ring has to be started with its own 30 fps wait lifted (DM_ER_TIMING, the 60 FPS timing switch) for a frame limit to do anything: the game otherwise holds
+     * every frame for a thirtieth of a second, and a limit of 40 or 45 left it at 30
+     */
+    static boolean above30(int limit) { return limit > 30 && limit < 60; }
+
     /** The display mode of the current size that runs at 120 Hz: its id, 0 without one. sizes: each mode's {id, width, height}; hz: its refresh rate; current: the id in use */
     static int mode(int[][] sizes, float[] hz, int current) {
         int[] now = null;

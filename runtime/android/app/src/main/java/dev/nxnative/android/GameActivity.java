@@ -551,7 +551,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (EldenResolution.supports(id)) {
             String graphics = EldenGraphics.read(this, id);
             if (!graphics.isEmpty()) env.add("DM_ER_GRAPHICS=" + EldenGraphics.indices(graphics));
-            if (Prefs.elden60(this, id)) env.add("DM_ER_TIMING=60");
+            if (Prefs.elden60(this, id) || Prefs.chosenFpsCap(this, id) && EvenPace.above30(Prefs.paceCap(this, id))) env.add("DM_ER_TIMING=60");   // (a cap of 45 or 40 needs it)
             int handheld = Prefs.eldenHandheld(this, id);
             env.addAll(EldenHandheld.env(handheld));
             for (EldenResolution r : EldenResolution.values()) {

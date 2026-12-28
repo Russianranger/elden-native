@@ -23,6 +23,7 @@ public final class EldenHandheldJvmTest {
         check(EvenPace.fast(40, false) && EvenPace.fast(45, false) && EvenPace.fast(40, true));
         check(!EvenPace.fast(0, false) && !EvenPace.fast(60, false) && !EvenPace.fast(30, false) && !EvenPace.fast(20, false));
         check(EvenPace.fast(0, true) && !EvenPace.fast(30, true) && !EvenPace.fast(20, true));
+        check(EvenPace.above30(40) && EvenPace.above30(45) && !EvenPace.above30(30) && !EvenPace.above30(20) && !EvenPace.above30(0) && !EvenPace.above30(60));   // 60 stays the switch's own business
         // The AYN Thor's main screen: the 120 Hz mode at 60 Hz and at 120 Hz. A screen without one, or with it only at another size: none
         int[][] thor = {{1, 1080, 1920}, {2, 1080, 1920}};
         check(EvenPace.mode(thor, new float[] {60.000004f, 120.00001f}, 1) == 2 && EvenPace.mode(thor, new float[] {60.000004f, 120.00001f}, 2) == 2);

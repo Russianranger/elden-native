@@ -1,5 +1,5 @@
 """This fork's additions for the AYN Thor: Console mode (EldenHandheld.java), the 120 Hz request for a 40 fps limit (EvenPace.java) and their wiring to the game's start.
-The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_er_view.c). The JVM part is skipped without a JDK."""
+The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_er_view.c, t_android_er_tess.c). The JVM part is skipped without a JDK."""
 import re
 import shutil
 import subprocess
@@ -33,9 +33,29 @@ class Wiring(unittest.TestCase):
         x, d, p = read(VKA / 'vka_exec.c'), read(VKA / 'vka_draw.c'), read(VKA / 'vka_present.c')
         self.assertIn('static int er_drs_lock(void) { return vka_er_handheld() && ', x)
         self.assertIn('if (hh && sx >= 0 && sy >= 0 && !sl && VKA_ENV("DM_ER_DLSS_FULL_RECT", 1))', x)
-        self.assertIn('VKA_ENV("DM_VK_DLSS", hh ? 1 : 3)', x)
         self.assertEqual(re.findall(r'.*er_view_note\(&vp.*', d), ['    if (vka_er_handheld() && !d->rast_discard) er_view_note(&vp, &scr);'])
         self.assertIn('(vka_er_handheld() && (!limit || limit == 60))', p)
+        self.assertIn('if (f == 2 && !strcmp(DM_GAME_ID, "0400F5802371E000") && dm_opmode() == 0) {', read(REPO / 'dm/gfx/nvn/hle_nvn.c'))   # the DLSS input range
+        self.assertNotIn('gpu_timestamps', read(REPO / 'dm/games/0400F5802371E000/game.tsv'))   # the resolution controller reads what the original app gives it
+
+    def test_a_frame_is_the_submissions_own(self):
+        # The game's frame number moves on while the replay is inside the frame: by it, a frame's last timestamp counted as the next frame's first (0.30.1: the scene changed size)
+        x, d = read(VKA / 'vka_exec.c'), read(VKA / 'vka_draw.c')
+        self.assertIn('uint64_t vka_job_frame(void) { return g_job_frame_set ? g_job_frame : g_frame; }', x)
+        self.assertIn('post((pop){2, (uint32_t)vka_job_frame(), q,', x)
+        self.assertIn('erv_input(vka_job_frame(), ', x)
+        self.assertRegex(d, r'static void er_view_note[\s\S]{0,400}?uint64_t f = vka_job_frame\(\);')
+
+    def test_picture_defaults(self):
+        x, t, sh, d = (read(VKA / f) for f in ('vka_exec.c', 'vka_tex.c', 'vka_shader.c', 'vka_draw.c'))
+        self.assertIn('int mode = VKA_ENV("DM_VK_DLSS", 3);', x)             # handheld mode too: a copy leaves the game's per-frame shift in the picture
+        self.assertIn('VKA_ENV("DM_ER_RGBA8_FMTLIST", 1)', t)                # on every GPU, or a first run shows targets in the wrong format
+        self.assertIn('out->tess[st - 3] = vka_tess_decl(nvn_prog_ctl(p, i));', sh)   # by the program's slot
+        self.assertNotIn('nvn_prog_ctl', d)
+
+    def test_a_cap_above_30_reaches_the_game(self):
+        g = read(MAIN / 'GameActivity.java')
+        self.assertIn('if (Prefs.elden60(this, id) || Prefs.chosenFpsCap(this, id) && EvenPace.above30(Prefs.paceCap(this, id))) env.add("DM_ER_TIMING=60");', g)
 
     def test_loader_instructions(self):
         # The words the loader writes for 720 and 540: mov w8, #(h / 2) and mov x8, #h, from the ones it expects (432 and 864)
