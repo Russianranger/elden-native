@@ -147,6 +147,9 @@ void mtl_set_frame(uint64_t f) {
     }
 }
 uint64_t vka_frame(void) { return g_frame; }
+int vka_er_handheld(void) { int dm_opmode(void); return !strcmp(DM_GAME_ID, "0400F5802371E000") && dm_opmode() == 0; }   // DM_OPMODE=0: the launcher's Console mode (EldenHandheld.java)
+// DM_ER_DRS_LOCK (live, on in handheld mode): the game's resolution controller stays at its full size (vka_er_view.h 2)
+static int er_drs_lock(void) { return vka_er_handheld() && VKA_ENV("DM_ER_DRS_LOCK", 1); }
 void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns) { *ops = g_stat_ops; *subs = g_n_sub; *rec_ns = g_rec_ns; }
 void mtl_stats(uint64_t *passes, uint64_t *draws) { if (passes) *passes = g_stat_ops; if (draws) *draws = g_stat_draws; }
 void mtl_prepare(void) { vka_init(); }
@@ -353,7 +356,7 @@ enum { SHN = 4 };
 static uint64_t g_sh[NSLOT][SHN][SEGQ]; static _Atomic uint32_t g_sh_use[NSLOT][SHN], g_slot_use[NSLOT]; static int g_slot_nq[NSLOT];
 static void sh_save(unsigned slot);
 static int seg_ts(void) {
-    if (g_seg < 0) { const char *e = getenv("DM_NVN_GPU_TS"); g_seg = e && *e ? !strcmp(e, "segment") : DM_GAME_GPU_TS_SEGMENT;
+    if (g_seg < 0) { const char *e = getenv("DM_NVN_GPU_TS"); g_seg = e && *e ? !strcmp(e, "segment") : DM_GAME_GPU_TS_SEGMENT && !er_drs_lock();   // (the lock writes times of its own)
                      VLOG("counter timestamps: %s (profile key gpu_timestamps; DM_NVN_GPU_TS=segment / submission)", g_seg ? "GPU time of their place in the submission" : "one time for the whole submission"); }
     return g_seg;
 }
@@ -373,6 +376,8 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
         return;
     }
     uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+    if (er_drs_lock()) for (int i = 0; i < n; i++) if (ops[i].kind == 2 && (ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP || ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP_TOP)) {
+        static erv_clock ck; g = erv_time(&ck, ops[i].mode, g); break; }   // (mode: the frame the report was recorded in)
     uint64_t ticks = nvn_timestamp_from_ns(g);
     uint64_t gq[SEGQ], tmax = 0; int nq = 0;   // segment timestamps: each report's GPU time, the latest of them
     for (int i = 0; i < n && g_sqp; i++) if (ops[i].kind == 2 && ops[i].v) {
@@ -1432,10 +1437,12 @@ static void copy_t2t(const p_copy_t2t *c) {
 // the jitter taken out, both in vka_dlss.c; 1 = a bilinear blit of the input subrectangle to the output size (also what 2 and 3 fall back to); 0 leaves the output unwritten (A/B).
 // The colour's and the output's sRGB-ness is the textures' (NVN formats), not their images': the replay stores an sRGB texture as its UNORM twin, and one image may be shared
 // by a texture and its twin. An sRGB input is read through its decoding view and an sRGB output written encoded, as DLSS reads and writes them on the console; a blit, which
-// moves the stored values as they are, is used only where both textures agree
+// moves the stored values as they are, is used only where both textures agree.
+// Elden Ring in handheld mode: the input is the part the frame's draws filled, not the half size the game names (vka_er_view.h 1; DM_ER_DLSS_FULL_RECT=0 takes that), and the
+// default is 1, as the scene has the output's size then: a copy
 static void dlss_eval(const p_dlss *o) {
     static uint64_t n;
-    int mode = VKA_ENV("DM_VK_DLSS", 3);
+    const int hh = vka_er_handheld(); int mode = VKA_ENV("DM_VK_DLSS", hh ? 1 : 3);
     if (mode <= 0) return;
     const tex_t *ct = o->tex[DLSS_COLOR], *ot = o->tex[DLSS_OUTPUT];
     if (!ct || !ot) { VRED_ONCE("DLSS evaluation without an input colour or an output texture: skipped"); return; }
@@ -1447,6 +1454,13 @@ static void dlss_eval(const p_dlss *o) {
     uint32_t sl = 0, dl = 0; if (!vka_img_lv(s, &sl) || !vka_img_lv(d, &dl)) return;
     int iw = o->iw > 0 ? o->iw : (int)s->w, ih = o->ih > 0 ? o->ih : (int)s->h, ow = o->ow > 0 ? o->ow : (int)d->w, oh = o->oh > 0 ? o->oh : (int)d->h;
     int sx = o->base[DLSS_COLOR][0], sy = o->base[DLSS_COLOR][1], dx = o->base[DLSS_OUTPUT][0], dy = o->base[DLSS_OUTPUT][1];
+    if (hh && sx >= 0 && sy >= 0 && !sl && VKA_ENV("DM_ER_DLSS_FULL_RECT", 1)) {
+        vka_img *z = o->tex[DLSS_DEPTH] ? vka_tex_get(o->tex[DLSS_DEPTH], g_cb) : NULL;
+        const int nw = iw, nh = ih, how = erv_input(g_frame, &s->scene, z ? &z->scene : NULL, &iw, &ih, ow, oh, (int64_t)s->w - sx, (int64_t)s->h - sy);
+        static int was[5], nlog; const int now[5] = {how, iw, ih, ow, oh};
+        if (memcmp(now, was, sizeof was) && nlog < 32) { nlog++; memcpy(was, now, sizeof was);
+            VLOG("ER handheld: scene %dx%d (%s; the game names %dx%d) for an output of %dx%d", iw, ih, (const char *const[]){"as named", "drawn into the colour", "drawn into the depth", "twice the named size", "the output's size"}[how], nw, nh, ow, oh); }
+    }
     if (sx < 0 || sy < 0 || dx < 0 || dy < 0 || sx + iw > (int)s->w || sy + ih > (int)s->h || dx + ow > (int)d->w || dy + oh > (int)d->h) {
         VRED_ONCE("DLSS stand-in: rectangles past the textures (input %d,%d %dx%d of %ux%u, output %d,%d %dx%d of %ux%u): clamped", sx, sy, iw, ih, s->w, s->h, dx, dy, ow, oh, d->w, d->h);
         if (sx < 0) sx = 0;
@@ -1930,7 +1944,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             }
             int counted = t == NVN_COUNTER_TYPE_SAMPLES_PASSED && oq_report(ad, (uint32_t)t);   // (Occlusion queries: its record is written by oq_done)
             if (q) g_slot_nq[g_sq_base / SEGQ] = g_sq_n;
-            if (!counted) post((pop){2, 0, q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0});
+            if (!counted) post((pop){2, (uint32_t)g_frame, q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0});
             if (DM_GAME_RENDER_COND) rc_note(ad, t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? RCK_TS : counted ? RCK_OQ : RCK_CONST);
             if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0) VLOG("sync report: frame %llu type %llu at draw %llu of the submission, part %d, recording at %.2f ms", (unsigned long long)g_frame,
                                                                            (unsigned long long)t, (unsigned long long)(g_stat_draws - g_sub_draws0), g_nx + 1, ms_now());

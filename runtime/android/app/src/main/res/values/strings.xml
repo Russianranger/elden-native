@@ -50,6 +50,10 @@
     <string name="common_display">Display</string>
     <string name="common_done">Done</string>
     <string name="common_dynamic_resolution">Dynamic resolution</string>
+    <string name="er_console_mode">Console mode</string>
+    <string name="er_docked">Docked (default)</string>
+    <string name="er_handheld">Handheld</string>
+    <string name="er_console_mode_note">Handheld runs the game\'s own portable mode with a smaller 3D picture. Menus and text stay at 1080p. The other resolution choices belong to Docked. Applies on next launch.</string>
     <string name="er_output_resolution">Output resolution</string>
     <string name="er_widescreen">Widescreen</string>
     <string name="er_widescreen_note">Show more of the world on wider screens. Keeps the selected width and reduces the output height. Applies on next launch.</string>
@@ -108,9 +112,8 @@
     <string name="er_ps4_credit_note">Based on Elden Ring Daedalus by Erick Mendes and the Daedalus Emulator project.</string>
     <string name="er_description">Run Elden Ring Tarnished Edition on Android using your own game files. Prepare shaders, adjust performance and manage your saves on this device.</string>
     <string name="er_project">GitHub project</string>
-    <string name="er_report">Report a bug</string>
     <string name="er_credits">Credits and license</string>
-    <string name="er_credit_note">Based on Banana Native and nxnative by seedds. LSFG from Eden (GPL-3.0).</string>
+    <string name="er_credit_note">A fork of Elden Native by 0xm3trix, based on Banana Native and nxnative by seedds. Handheld mode after s7oth. LSFG from Eden (GPL-3.0).</string>
     <string name="er_default_value">Default (%1$s)</string>
     <string name="er_launch">Launch Game</string>
     <string name="er_choose_game">Select your Tarnished Edition .nup file to get started.</string>

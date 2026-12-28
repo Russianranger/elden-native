@@ -12,6 +12,7 @@
 #include "../nvn/nvn_obj.h"
 #include "../../host/dm.h"
 #include "vka_fmtlist.h"
+#include "vka_er_view.h"
 #include "vka_soft.h"
 
 #define VLOG(...) LOG("[vk] " __VA_ARGS__)
@@ -202,6 +203,7 @@ uint64_t vka_present_reserve(void);
 void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4]);
 uint64_t vka_present_inline(const tex_t *t, double period_s, const int crop[4]);
 uint64_t vka_hang_ns(void);                         // how long a fence may make no progress before it is a hang (DM_VK_HANG_S, default 6 s)
+int vka_er_handheld(void);   // Elden Ring in handheld mode (vka_exec.c; vka_er_view.h)
 int vka_hung(void);
 int vka_thermal(float *headroom);
 int vka_er_warm(void);
@@ -311,6 +313,7 @@ typedef struct vka_img {
     int is_video;
     uint64_t last_frame;
     uint64_t wr_frame, wr_prev;   // the frame of its last GPU write, and the frame of the write before that frame (vka_img_written): vka_draw.c pass_redrawn
+    erv_view scene;          // Elden Ring's handheld mode: the part of it that its last frame's draws filled from the corner (vka_draw.c er_view_note)
     uint64_t pool_frame;     // the last prune that found a live texture pool slot naming it (vka_tex_prune_locked): shaders may read it through the pool, so it is in use
     uint64_t last_fence;
     int no_storage;          // remaking it with storage use was refused (img_storage_upgrade): not tried again

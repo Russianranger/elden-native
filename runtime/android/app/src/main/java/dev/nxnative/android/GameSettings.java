@@ -364,7 +364,18 @@ final class GameSettings {
         advanced.info = Tx.s(R.string.game_for_testing_and_troubleshooting);
 
         // ---- Picture ----
+        int handheld = EldenHandheld.index(Prefs.eldenHandheld(a, id));
         if (EldenResolution.supports(id)) {
+            String[] modes = EldenHandheld.labels(Tx.s(R.string.er_docked), Tx.s(R.string.er_handheld));
+            picture.add(new Ui.Setting(a, R.drawable.ic_gamepad, Tx.s(R.string.er_console_mode), v ->
+                new PadFocus.Builder(a).setTitle(Tx.s(R.string.er_console_mode)).setSingleChoiceItems(modes, handheld, (dialog, choice) -> {
+                    Prefs.eldenHandheld(a, id, EldenHandheld.HEIGHTS[choice]);
+                    dialog.dismiss();
+                    again.run();
+                }).setNegativeButton(Tx.s(R.string.common_cancel), null).show())
+                .value(modes[handheld]).note(Tx.s(R.string.er_console_mode_note)).badge(Tx.s(R.string.game_experimental)).chevron(a));
+        }
+        if (EldenResolution.supports(id) && handheld == 0) {   // docked only: handheld mode has its own sizes
             int output = Prefs.resChoice(a, id, EldenResolution.OUTPUT);
             boolean widescreen = ScreenShape.CHOICE.equals(Prefs.aspect(a, id));
             android.graphics.Rect window = a.getWindowManager().getCurrentWindowMetrics().getBounds();

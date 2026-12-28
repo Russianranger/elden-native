@@ -24,6 +24,7 @@
 #include "game_profile.h"
 #endif
 #include "vka_present_fit.h"
+#include "vka_er_pace.h"
 #include "vka_ovl.h"
 #include <android/native_window.h>
 #include <unistd.h>
@@ -805,15 +806,20 @@ static void suboptimal(void) {
 // rate has held that long. Donkey Kong Bananza's controller switches its interval 1 <-> 2 every few seconds on the phone (60 <-> 30 fps); following each switch sent the
 // Honor panel (LTPO) to 30 Hz and back: 24-46 changes to 30 Hz in a 3-minute run (stutter-agent base1 / base2), and the first frames at 60 after each were shown at 30 Hz
 // until the panel came back up, a hitch at every switch. With the panel held at 60 Hz a 30 fps stretch is shown by display timing, each image for two refreshes
-static void frame_rate(double period) {
+// A frame limit that does not divide 60 (40, 45 fps) asks for a 120 Hz panel, whatever the game's own interval: 40 fps is three refreshes there, but one and two in turn at
+// 60 Hz. So does Elden Ring's handheld mode without a limit below 60: its own frame times include 40 fps (loader.c elden_timing), and 120 holds 30 and 60 too. A new limit
+// takes effect at once, without the hold (after PR #18 by s7oth). limit: -1 with frame generation, which fits a rate of its own to it (vka_framegen.c)
+static int odd_rate(int fps) { return fps > 0 && fps < 60 && 60 % fps; }
+static void frame_rate(double period, int limit) {
     int fps = period > 0 ? (int)(1 / period + 0.5) : 0;
     if (fps < 10 || fps > 240 || !g_win) return;
     if (!VKA_ENV("DM_VK_FRAME_RATE", 1)) return;
-    {   static int top; static uint64_t top_t;   // the highest rate within the hold; when the game last ran at it
+    {   static int top, limit_was; static uint64_t top_t;   // the highest rate within the hold; when the game last ran at it
         uint64_t now = now_ns(), hold = (uint64_t)VKA_ENV("DM_VK_FRAME_RATE_HOLD", 5000) * 1000000ull;
-        if (fps >= top || !hold || now - top_t > hold) { top = fps; top_t = now; }
+        if (fps >= top || limit != limit_was || !hold || now - top_t > hold) { top = fps; top_t = now; limit_was = limit; }
         fps = top;
     }
+    if (odd_rate(fps) || (vka_er_handheld() && (!limit || limit == 60))) fps = 120;
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
@@ -878,8 +884,9 @@ void vka_present_picture_size(int cw, int ch, int *pw, int *ph) {
 }
 // Turnip can fall into a two-refresh cadence on a 60 Hz display. Detect
 // repeated blocking inside present, then briefly let replay submit ahead.
-// Only the present thread touches this state.
+// Only the present thread touches this state. Faster panels: er_fast (vka_er_pace.h).
 static struct { uint64_t start, blocked; unsigned count, lead, attempts, cooldown; } er;
+static er_pace er_fast;
 
 static void er_present_sample(uint64_t end, uint64_t blocked) {
     if (er.cooldown) { er.cooldown--; return; }
@@ -1002,7 +1009,9 @@ static int present_one(const pq_item *it) {
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = it->fence ? 2 : 1, .pWaitSemaphores = ws, .pWaitDstStageMask = st,
                        .commandBufferCount = 1, .pCommandBuffers = &cb, .signalSemaphoreCount = 1, .pSignalSemaphores = &g_sdone[idx]};
     if (!it->fence) ti.waitSemaphoreValueCount = 1;
-    frame_rate(it->period); refresh_poll();
+    int dm_fps_cap_get(void), limit = it->src || g_fg_on ? -1 : dm_fps_cap_get();
+    double pace = odd_rate(limit) && 1.0 / limit > it->period ? 1.0 / limit : it->period;
+    frame_rate(pace, limit); refresh_poll();
     // The frame done on the GPU before the queue lock is taken: a submission that waits for a timeline value still pending can block inside vkQueueSubmit until it is
     // signalled (Turnip on KGSL emulates timeline semaphores: 25-35 ms a frame with the lock held, so every replay submission behind it waited; Ocarina of Time's note).
     // The copy cannot start before the frame ends anyway; only a value already handed to the queue is waited for here (a later one is handled under the lock below)
@@ -1038,29 +1047,33 @@ static int present_one(const pq_item *it) {
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
     uint64_t th1 = now_ns();
     int adaptive = !r && !g_fg_on && !it->src && it->period > .016 && it->period < .017 &&
-        g_refresh_ns >= 16000000 && g_refresh_ns <= 17000000 &&
+        g_refresh_ns && g_refresh_ns <= 17000000 &&
         V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000") &&
         VKA_ENV("DM_ER_TIMING", 0) == 60 && VKA_ENV("DM_ER_PACING", 1);
     if (adaptive) {
         // The panel changes the limiter without rewriting the launch environment.
         // Both the launcher's 0 and an explicit 60 allow a frame per refresh.
-        int dm_fps_cap_get(void);
         int cap = dm_fps_cap_get();
         adaptive = cap == 0 || cap == 60;
         static int last_cap = -1;
         if (last_cap != cap) {
-            VLOG("ER adaptive pacing %s at active frame limit %d", adaptive ? "enabled" : "disabled", cap);
+            VLOG("ER adaptive pacing %s at active frame limit %d (panel %.0f Hz)", adaptive ? "enabled" : "disabled", cap, 1e9 / (double)g_refresh_ns);
             last_cap = cap;
         }
     }
+    // The two-refresh cadence is a 60 Hz panel's. A faster one gets the measured trial instead
+    int fast = adaptive && g_refresh_ns < 16000000;
+    if (fast) adaptive = 0;
     if (!adaptive) memset(&er, 0, sizeof er);
+    if (!fast) memset(&er_fast, 0, sizeof er_fast);
     int shifted = adaptive && er.lead;
-    if (shifted) {
+    unsigned release_us = shifted ? 14000 : fast && erp_on(&er_fast) ? erp_us(&er_fast) : 0;
+    if (shifted) er.lead--;
+    if (release_us) {
         // The copy has been submitted. The existing semaphore keeps the
         // image ordered while replay uses the queue during this short wait.
-        er.lead--;
         pthread_mutex_unlock(&V.qmu);
-        usleep(14000);
+        usleep(release_us);
         pthread_mutex_lock(&V.qmu);
     }
     uint64_t th2 = now_ns();
@@ -1068,7 +1081,8 @@ static int present_one(const pq_item *it) {
     if (!r) {
         // The image's desired present time, chosen here, after the waits above (the frame's timeline value, a gate, the queue lock) and the submission: chosen before them
         // it could be past already when presented (a wait of up to the gate's 30 ms on Turnip), and a failed submission advanced the next frame's time
-        uint64_t want = 0, period = (uint64_t)((it->hold > 0 ? it->hold : it->period) * 1e9);
+        double held = it->hold > 0 ? it->hold : it->period; if (odd_rate(limit) && pace > held) held = pace;   // (40 fps at 120 Hz: every image for its three refreshes)
+        uint64_t want = 0, period = (uint64_t)(held * 1e9);
         // With frame generation every image gets a time too, at least one refresh after the one before: a game frame and its generated frames are handed over back to back,
         // and with their hold under 1.5 refreshes (4x at 25 fps: 10 ms) they went out untimed, two landed in one refresh and the compositor dropped one (on the Portal
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)
@@ -1098,8 +1112,14 @@ static int present_one(const pq_item *it) {
     uint64_t end = now_ns();
     vka_qhold_add(0, th1 - th0); vka_qhold_add(1, end - th2);
     pthread_mutex_unlock(&V.qmu);
-    if (pr) memset(&er, 0, sizeof er);
+    // A suboptimal present was shown all the same: without pre-rotation Android calls every one of a turned screen that (suboptimal(), above), and the measurements never got started
+    if (pr && pr != VK_SUBOPTIMAL_KHR) { memset(&er, 0, sizeof er); memset(&er_fast, 0, sizeof er_fast); }
     else if (adaptive && !shifted) er_present_sample(end, end - th2);
+    else if (fast) {
+        int done = erp_sample(&er_fast, end, end - th2); static int n;
+        if (done && n++ < 60) VLOG("ER pacing at %.0f Hz: %.1f ms a frame inside the present; letting the queue go first for %.1f ms took frames from %.1f to %.1f ms: %s", 1e9 / (double)g_refresh_ns,
+                                   er_fast.avg_blocked / 1e6, erp_us(&er_fast) / 1e3, er_fast.off_ms, er_fast.on_ms, done > 0 ? "kept on" : "no gain, off");
+    }
     g_fr[k].held = im;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");

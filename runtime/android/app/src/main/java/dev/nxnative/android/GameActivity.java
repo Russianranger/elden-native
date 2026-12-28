@@ -196,6 +196,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
         setContentView(root);
         clean(Prefs.clean(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
+        evenPace();
         immersive();
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -551,7 +552,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String graphics = EldenGraphics.read(this, id);
             if (!graphics.isEmpty()) env.add("DM_ER_GRAPHICS=" + EldenGraphics.indices(graphics));
             if (Prefs.elden60(this, id)) env.add("DM_ER_TIMING=60");
+            int handheld = Prefs.eldenHandheld(this, id);
+            env.addAll(EldenHandheld.env(handheld));
             for (EldenResolution r : EldenResolution.values()) {
+                if (EldenHandheld.index(handheld) != 0) break;   // the output, widescreen and scene choices are the docked picture's
                 int selected = Prefs.resChoice(this, id, r);
                 if (r == EldenResolution.OUTPUT && ScreenShape.CHOICE.equals(Prefs.aspect(this, id))) {
                     android.graphics.Rect window = getWindowManager().getCurrentWindowMetrics().getBounds();
@@ -1433,6 +1437,29 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return GameOrientation.fixedLandscape(b.width(), b.height(), getResources().getDisplayMetrics().density, Prefs.rotationAuto(this, titleId()));
     }
 
+    /**
+     * The display at 120 Hz for a frame limit that 60 Hz cannot show evenly (EvenPace), left to Android otherwise. Frame generation asks for its own rate. Android's refresh
+     * setting still wins: a display held to 60 Hz there stays at 60
+     */
+    void evenPace() {
+        String id = titleId();
+        int mode = 0;
+        android.view.Display d = getDisplay();
+        if (d != null && Prefs.limited(id) && !Lsfg.on(this) && EvenPace.fast(Prefs.paceCap(this, id), EldenHandheld.index(Prefs.eldenHandheld(this, id)) != 0)) {
+            android.view.Display.Mode[] modes = d.getSupportedModes();
+            int[][] sizes = new int[modes.length][]; float[] hz = new float[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                sizes[i] = new int[] {modes[i].getModeId(), modes[i].getPhysicalWidth(), modes[i].getPhysicalHeight()};
+                hz[i] = modes[i].getRefreshRate();
+            }
+            mode = EvenPace.mode(sizes, hz, d.getMode().getModeId());
+        }
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if (lp.preferredDisplayModeId == mode) return;
+        lp.preferredDisplayModeId = mode;
+        getWindow().setAttributes(lp);
+    }
+
     /** Full screen: the status and navigation bars (and the swipe handle) are hidden, a swipe from the edge shows them for a moment; the picture also runs under a display cutout */
     private void immersive() {
         getWindow().getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
@@ -1445,7 +1472,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) immersive();   // the bars come back after a dialog, the keyboard or the notification shade
+        if (hasFocus) { immersive(); evenPace(); }   // the bars come back after a dialog, the keyboard or the notification shade; the panel may have changed the frame limit
         else combo.reset();   // a dialog or the background: the combination's keys may come up elsewhere
         // Gamepad sticks, triggers and a DualShock's d-pad (hat axes) come as joystick motion events, which Android batches by default and hands over at the window's next
         // frame (Choreographer): up to one display refresh late (16.7 ms at 60 Hz), later when the main thread is busy then. Unbuffered, each reaches onGenericMotionEvent

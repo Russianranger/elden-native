@@ -787,6 +787,7 @@ final class SidePanel extends FrameLayout {
                 int v = Prefs.PACE_CAPS[id - 3000];
                 Prefs.fpsCap(act, game(), v);
                 Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval)
+                if (act instanceof GameActivity) ((GameActivity) act).evenPace();
                 refresh();
             });
         } else {
@@ -848,7 +849,11 @@ final class SidePanel extends FrameLayout {
             options.setOrientation(LinearLayout.VERTICAL);
             Runnable render = () -> {
                 options.removeAllViews();
-                lsfgNow = Lsfg.rows(act, options, "", () -> { Lsfg.push(act); refresh(); });
+                lsfgNow = Lsfg.rows(act, options, "", () -> {
+                    Lsfg.push(act);
+                    if (act instanceof GameActivity) ((GameActivity) act).evenPace();
+                    refresh();
+                });
             };
             RadioGroup engines = Lsfg.engines(act, () -> {
                 Lsfg.push(act);

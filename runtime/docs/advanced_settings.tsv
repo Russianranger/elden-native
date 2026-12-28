@@ -67,6 +67,33 @@ DM_ENTITLEMENTS	developer	Diagnostics			text			both
 DM_ENV_FILE	developer	Diagnostics			text			both							
 DM_ENV_FILE_KEYS	internal	Input			text			both						Mac or iOS only	
 DM_ENV_LAUNCH_KEYS	internal	Input			text			both						Mac or iOS only	
+DM_ER_840_PASSES	developer	Game			text			both							
+DM_ER_840_SHADERS	developer	Graphics			text			both							
+DM_ER_DLSS_FULL_RECT	developer	Graphics			text			both							
+DM_ER_DRS_LOCK	developer	Graphics			text			both							
+DM_ER_ENC_BATCH	developer	Game			text			both							
+DM_ER_ENC_PARK	developer	Game			text			both							
+DM_ER_FOLIAGE	developer	Game			text			both							
+DM_ER_GRACE_QUADS	developer	Game			text			both							
+DM_ER_GRAPHICS	developer	Game			text			both							
+DM_ER_HANDHELD	developer	Graphics	Console mode		text			game		Game settings > Console mode		0400F5802371E000			
+DM_ER_HAZE	developer	Game			text			both							
+DM_ER_LOAD_FLOOR	developer	Game			text			both							
+DM_ER_MASK_SPLIT	developer	Packing			text			both							
+DM_ER_OCEAN	developer	Game			text			both							
+DM_ER_OUTPUT	developer	Game			text			both							
+DM_ER_PACING	developer	Game			text			both							
+DM_ER_PASS_LOCAL	developer	Game			text			both							
+DM_ER_PASS_PLAN	developer	Game			text			both							
+DM_ER_POOL_2032	developer	Diagnostics			text			both							
+DM_ER_QUALITY_TRIAL	developer	Game			text			both							
+DM_ER_RGBA8_FMTLIST	developer	Diagnostics			text			both							
+DM_ER_RT_SERIAL	developer	Game			text			both							
+DM_ER_SCENE	developer	Game			text			both							
+DM_ER_SHADER_MATH	developer	Graphics			text			both							
+DM_ER_TIMING	developer	Game			text			both							
+DM_ER_TRACE_IMAGES	developer	Game			text			both							
+DM_ER_TRIM	developer	Game			text			both							
 DM_FASTBOOT	developer	Game			text			both							
 DM_FD_LOG	developer	Diagnostics			text			both							
 DM_FIXED_TIME	developer	Game			text			both							
@@ -129,12 +156,15 @@ DM_LONGFRAME	developer	Diagnostics			text			both
 DM_LONGFRAME_THREADS	developer	Diagnostics			text			both							
 DM_LSFG	developer	Performance			text			both							
 DM_LSFG_AUTOFLOW	developer	Performance			text			both							
+DM_LSFG_BACTERIA	developer	Performance			text			both							
 DM_LSFG_CAP_HOLD	developer	Performance			text			both							
 DM_LSFG_DLL	developer	Diagnostics			text			both							
 DM_LSFG_DUMP	developer	Performance			text			both							
 DM_LSFG_FIT	developer	Performance			text			both							
 DM_LSFG_FLOW	developer	Performance			text			both							
 DM_LSFG_GPUTIME	developer	Diagnostics			text			both							
+DM_LSFG_HEXAGON	developer	Diagnostics			text			both							
+DM_LSFG_HEX_LEAD	developer	Diagnostics			text			both							
 DM_LSFG_MIN_FPS	advanced	Performance	Frame generation floor	generated frames look bad when the game runs slowly (raise it); 0 always generates	number	0..120 fps|0,30,45,60	30 fps	game							
 DM_LSFG_MULT	developer	Performance			text			both							
 DM_LSFG_PCACHE	developer	Diagnostics			text			both							
@@ -609,6 +639,7 @@ DM_VK_LEVEL_SHARE	developer	Graphics			text			both
 DM_VK_LOG	internal	Diagnostics			text			both						Mac or iOS only	
 DM_VK_LOW_RAM	developer	Memory			text			both							
 DM_VK_LRZ_TOUCH	developer	Graphics			text			both							
+DM_VK_MALIBRIDGE	developer	Graphics			text			both							
 DM_VK_MAPS	developer	Graphics			text			both							
 DM_VK_MAPS_BUDGET	developer	Graphics			text			both							
 DM_VK_MAPS_CACHE	developer	Diagnostics			text			both							
@@ -746,6 +777,7 @@ DM_VK_STORAGE_FIRST_USE	developer	Graphics			text			both
 DM_VK_STRETCH	developer	Graphics			text			both							
 DM_VK_SUBGROUP_GS	developer	Graphics			text		0 (one-lane geometry subgroups) with Turnip, 1 with other drivers	both							
 DM_VK_SUBGROUP_PIN	developer	Performance			text			both							
+DM_VK_SUBMIT_DEPTH	developer	Diagnostics			text			both							
 DM_VK_SWAP_RB	developer	Diagnostics			text			both							
 DM_VK_SYNCLOG	developer	Diagnostics			text			both							
 DM_VK_TBUF	developer	Graphics			text			both							
@@ -814,3 +846,5 @@ DM_XCODE_PROJECT_DIR	developer	Diagnostics			text			both
 DM_XV_FILE	developer	Diagnostics			text			both							
 DM_YIELD_BACKOFF	developer	Game			text			both							
 DM_ZBIC_LIB	developer	Diagnostics			text			both							
+DM_ZEROFG	developer	Diagnostics			text			both							
+DM_ZEROPACER	developer	Diagnostics			text			both							

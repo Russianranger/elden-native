@@ -794,6 +794,25 @@ static void elden_resolution(module_t *m) {
         return;
     }
 }
+// Handheld mode (DM_OPMODE=0) of 1.0.1 draws the 3D scene at 1536x864 whatever size it is asked for. DM_ER_HANDHELD=720 or 540 lowers it to 1280x720 or 960x540: the DLSS input
+// (half of it) and the largest height the resolution controller picks, and the branch that keeps an exact 720 out of its steps goes. After PR #14 by s7oth, measured there at
+// 720 on an Odin 3. Menus and text stay at 1080p.
+static void elden_handheld(module_t *m) {
+    const char *size = getenv("DM_ER_HANDHELD");
+    const unsigned h = size ? (unsigned)atoi(size) : 0;
+    if (strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908") || dm_opmode() != 0 || (h != 720 && h != 540)) return;
+    const size_t half = 0x2c94d78, most = 0x2c94df4, skip = 0x2c99270;
+    if (m->text_end < skip + 4 || m->file_image_len < skip + 4) return;
+    uint32_t *a = (uint32_t *)(m->base + half), *b = (uint32_t *)(m->base + most), *c = (uint32_t *)(m->base + skip);
+    if (*a != 0x52803608u || *b != 0xd2806c08u || *c != 0x54fffd80u) {   // mov w8, #432; mov x8, #864; b.eq
+        LOG("[RED] ER handheld: unexpected size instructions, keeping 1536x864");
+        return;
+    }
+    *a = 0x52800008u | (h / 2) << 5;
+    *b = 0xd2800008u | h << 5;
+    *c = 0xd503201fu;   // nop
+    LOG("ER handheld: 3D scene %ux%u", h * 16 / 9, h);
+}
 // Melina cutscene skip, 1.0.1. The object at [x9+0x50] can already be
 // gone. Take the same clean exit used for a missing parent, before [x8+8].
 static void elden_cutscene_guard(module_t *m) {
@@ -955,6 +974,7 @@ static void elden_binding_guard(module_t *m) {
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     elden_resolution(m);
+    elden_handheld(m);
     elden_timing(m);
     elden_quality_trial(m);
     elden_pool_trial(m);
