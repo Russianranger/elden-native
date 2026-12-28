@@ -39,6 +39,19 @@ int main(void) {
     iw = 1536; ih = 864; assert(!erv_input(9, &c, &z, &iw, &ih, 1536, 864, 1920, 1080) && iw == 1536);
     iw = 768; ih = 432; assert(!erv_input(9, &c, &z, &iw, &ih, 1536, 864, 1280, 720) && iw == 768);
     iw = 0; ih = 0; assert(!erv_input(9, &c, &z, &iw, &ih, 1536, 864, 1920, 1080));
+    // The game names what it drew: as named, also with nothing noted. One step down while it names the full size: what was drawn
+    iw = 1536; ih = 864; assert(!erv_input(10, &c, &z, &iw, &ih, 1536, 864, 1920, 1080) && iw == 1536);
+    erv_note(&c, 11, 1216, 684, 1920, 1080);
+    iw = 1216; ih = 684; assert(!erv_input(11, &c, NULL, &iw, &ih, 1280, 720, 1920, 1080) && iw == 1216 && ih == 684);
+    iw = 1280; ih = 720; assert(erv_input(11, &c, NULL, &iw, &ih, 1280, 720, 1920, 1080) == 1 && iw == 1216 && ih == 684);
+    // Under half the output it is no scene, but something small drawn into the target
+    erv_note(&c, 12, 320, 180, 1920, 1080); iw = 640; ih = 360;
+    assert(erv_input(12, &c, NULL, &iw, &ih, 1280, 720, 1920, 1080) == 3 && iw == 1280 && ih == 720);
+    iw = 1280; ih = 720; assert(!erv_input(12, &c, NULL, &iw, &ih, 1280, 720, 1920, 1080) && iw == 1280);
+
+    // Motion: a scale made from the named size goes with the drawn one; vectors in pixels stay; nothing changes where the two sizes agree
+    assert(erv_motion(640, 640, 1280) == 1280 && erv_motion(-360, 360, 720) == -720 && erv_motion(320, 640, 1280) == 640);
+    assert(erv_motion(1, 640, 1280) == 1 && erv_motion(-1, 360, 720) == -1 && erv_motion(1280, 1280, 1280) == 1280 && erv_motion(640, 0, 1280) == 640);
 
     // The clock: monotonic, the frame's first report at its own time, a 26 ms frame read as 7.75 ms, and frames never overlap
     erv_clock k = {0}; const uint64_t ms = 1000000, t0 = 1000 * ms;
@@ -49,6 +62,26 @@ int main(void) {
     uint64_t last = 0, now = t0 + 40 * ms;
     for (uint32_t f = 3; f < 400; f++) for (int s = 0; s < 22; s++) { now += (uint64_t)(s * 37 + f) % 2900 * 1000; uint64_t t = erv_time(&k, f, now); assert(t >= last && t <= now); last = t; }
     uint64_t back = erv_time(&k, 400, now - 500 * ms); assert(back >= last);   // the guest clock stepped back: still no step back here
+    // A frame held up for a third of a second reads 11 ms, and a clock is never quite still; a submission of the frame before that comes late does not open a frame
+    erv_clock hc = {0}; assert(erv_time(&hc, 1, t0) == t0 && erv_time(&hc, 1, t0 + 44 * ms) == t0 + 10 * ms && erv_time(&hc, 1, t0 + 300 * ms) == t0 + 11 * ms && erv_time(&hc, 1, t0 + 301 * ms) > t0 + 11 * ms);
+    assert(erv_time(&hc, 2, t0 + 330 * ms) == t0 + 330 * ms && erv_time(&hc, 1, t0 + 340 * ms) == t0 + 335 * ms && erv_time(&hc, 2, t0 + 350 * ms) == t0 + 337 * ms);
+    assert(erv_time(&hc, 3, t0 + 360 * ms) == t0 + 360 * ms);
+
+    // What the game reads, frame by frame at 30 fps with 22 to 28 ms of GPU work: the report at the frame's start and the one at its end. By the submission's own frame it is
+    // always short. By a frame number that moves on at the game's present, before the replay reaches the frame's end, the last report opened a frame of its own and the game
+    // read almost the whole 33 ms (0.30.1)
+    for (int racy = 0; racy < 2; racy++) {
+        erv_clock q = {0}; uint64_t worst = 0;
+        for (uint32_t f = 1; f < 600; f++) {
+            uint64_t start = t0 + f * 33333333ull, gpu = 22 * ms + (f * 7919u % 6000) * 1000;
+            uint64_t a = erv_time(&q, f, start), b = erv_time(&q, racy ? f + 1 : f, start + gpu);
+            if (f > 1 && b - a > worst) worst = b - a;
+        }
+        assert(racy ? worst > 25 * ms : worst <= 8 * ms);
+    }
+    // The log keeps the last submissions
+    erv_log l = {0}; for (uint32_t i = 0; i < 100; i++) erv_log_add(&l, i, 2, i * ms, i * ms / 2);
+    assert(l.n == 100 && l.e[99 % ERV_NLOG].frame == 99 && l.e[68 % ERV_NLOG].frame == 68 && l.e[(100 % ERV_NLOG)].frame == 68);
     puts("t_android_er_view: ok");
     return 0;
 }

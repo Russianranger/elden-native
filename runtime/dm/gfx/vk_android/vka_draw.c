@@ -625,9 +625,9 @@ static int er_color_plan(const p_set_rt *rt, const vka_dstate *d, uint32_t outpu
 }
 // Elden Ring in handheld mode: how much of the open pass's targets this draw's viewport covers, for the DLSS stand-in (vka_er_view.h, vka_exec.c dlss_eval)
 static void er_view_note(const VkViewport *v, const VkRect2D *sc) {
-    uint64_t vka_frame(void); uint32_t w, h;
+    uint32_t w, h;
     if (!erv_rect(v->x, v->y, v->width, v->height, (int64_t)sc->offset.x + sc->extent.width, (int64_t)sc->offset.y + sc->extent.height, &w, &h)) return;
-    uint64_t f = vka_frame();
+    uint64_t f = vka_job_frame();   // (the submission's frame: the evaluation asks by the same one)
     for (int i = 0; i < R.nci; i++) if (!R.clv[i]) erv_note(&R.cim[i]->scene, f, w, h, R.cim[i]->w, R.cim[i]->h);
     if (R.dim) erv_note(&R.dim->scene, f, w, h, R.dim->w, R.dim->h);
 }
@@ -1899,6 +1899,13 @@ static int resolve(const prog_t *p, int st, vka_shader **out, unsigned *bad) {
     if (ps.bad & (1u << st | VKA_BAD_MISSING)) { *bad |= 1u << st | (ps.bad & VKA_BAD_MISSING); return 1; }   // (VKA_BAD_MISSING kept: not the device's cause)
     *out = ps.sh[st]; return 1;
 }
+// What a program's hull (3) or domain (4) shader declares about its tessellation, through the same cache as resolve
+static uint16_t tess_decl(const prog_t *p, int st) {
+    if (!p) return 0;
+    uint64_t sr = p->serial; typeof(g_pm[0]) *m = &g_pm[(sr ^ sr >> 6) & 63];
+    if (sr && m->serial == sr) return m->ps.tess[st - 3];
+    vka_progsh ps; return vka_prog_shaders(p, &ps) ? ps.tess[st - 3] : 0;
+}
 // Vertex input: an attribute per input location the vertex shader reads (Location = NVN attribute index), each from its stream; an input no attribute feeds reads a zero buffer.
 // With VK_EXT_vertex_input_dynamic_state the descriptions are set per draw, else they go into the pipeline key
 static struct { VkVertexInputBindingDescription2EXT b[33]; VkVertexInputAttributeDescription2EXT a[32]; uint32_t nb, na, used, zb; int zero; } VI;
@@ -2775,27 +2782,26 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
                     if (rg >= 0 && rg < 5 && (k.tex_u[rg] | k.tex_s[rg])) { VRED_ONCE("mesh_prepass_cut: the prepass's pixel shader %016llx reads integer textures: its depth not drawn", (unsigned long long)g_fs_sub->key); return; } }
     k.topo = mesh ? 0 : (uint8_t)topo_class(topo);
     k.patch_cp = k.topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST ? (uint8_t)d->patch_size : 0;
-    if (k.patch_cp && d->bst[4]) {
-        k.tess_mode = (uint8_t)vka_tess_mode(vka_tess_decl(nvn_prog_ctl(d->bst[4], 4)),
-                                           vka_tess_decl(nvn_prog_ctl(d->bst[3], 3)));
+    uint16_t tdd = 0, thd = 0;   // what the game's own domain and hull shaders declare
+    if (k.patch_cp && sh[3] && sh[4]) {
+        int declared = 0; const int er = !strcmp(DM_GAME_ID, "0400F5802371E000");
+        if (VKA_ENV("DM_VK_TESS_DECL", 1)) { tdd = tess_decl(d->bst[4], 4); thd = tess_decl(d->bst[3], 3); }
+        k.tess_mode = (uint8_t)vka_tess_pick(tdd, thd, &declared);
+        // Pairs checked by eye keep the modes they were checked with: equal spacing, clockwise. The soft particles, and Guidance of Grace, whose hull writes four outer and
+        // two inner levels (the cached triangle domain covers only half of each two-point ribbon segment). Any other sprite or trail without a declaration of its own is
+        // taken for quads by its hull
+        if (er && (k.patch_cp == 1 && vka_er_soft_quad(sh[3]->key, sh[4]->key) ? VKA_ENV("DM_ER_FOG_QUADS", 1)
+                   : k.patch_cp == 2 && sh[3]->key == UINT64_C(0x27118db06d5185c0) && sh[4]->key == UINT64_C(0xa64f3eff8e916f39) ? VKA_ENV("DM_ER_GRACE_QUADS", 1)
+                   : !declared && vka_er_quad_hull(sh[3]->key, k.patch_cp) && VKA_ENV("DM_ER_SPRITE_QUADS", 1)))
+            k.tess_mode = VKA_TESS_NV2 | VKA_TESS_QUADS | VKA_TESS_CW;
     }
-    if (k.patch_cp == 1 && !k.tess_mode && sh[3] && sh[4] &&
-        vka_er_soft_quad(sh[3]->key, sh[4]->key) &&
-        !strcmp(DM_GAME_ID, "0400F5802371E000") && VKA_ENV("DM_ER_FOG_QUADS", 1))
-        k.tess_mode = VKA_TESS_NV2 | VKA_TESS_QUADS | VKA_TESS_CW;
-    // Guidance of Grace: the hull writes four outer and two inner levels.
-    // The cached triangle domain covers only half of each two-point ribbon
-    // segment. Keep equal spacing and clockwise order, and respect explicit modes.
-    if (k.patch_cp == 2 && !k.tess_mode && sh[3] && sh[4] &&
-        sh[3]->key == UINT64_C(0x27118db06d5185c0) && sh[4]->key == UINT64_C(0xa64f3eff8e916f39) &&
-        !strcmp(DM_GAME_ID, "0400F5802371E000") && VKA_ENV("DM_ER_GRACE_QUADS", 1))
-        k.tess_mode = VKA_TESS_NV2 | VKA_TESS_QUADS | VKA_TESS_CW;
-    if (k.patch_cp) {
+    if (k.patch_cp && sh[3] && sh[4]) {
         static uint64_t seen[64]; static int used;
-        int i = 0; while (i < used && seen[i] != sh[3]->key) ++i;
+        const uint64_t pair = sh[3]->key + sh[4]->key * 3;
+        int i = 0; while (i < used && seen[i] != pair) ++i;
         if (i == used && used < 64) {
-            seen[used++] = sh[3]->key;
-            VLOG("patch draw: size %u mode %#x hull %016llx domain %016llx", k.patch_cp, k.tess_mode, (unsigned long long)sh[3]->key, (unsigned long long)sh[4]->key);
+            seen[used++] = pair;
+            VLOG("patch draw: size %u mode %#x hull %016llx domain %016llx (declared: hull %#x, domain %#x)", k.patch_cp, k.tess_mode, (unsigned long long)sh[3]->key, (unsigned long long)sh[4]->key, thd, tdd);
         }
     }
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);

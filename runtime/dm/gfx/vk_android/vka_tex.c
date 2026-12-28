@@ -545,10 +545,11 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     im->fl = (vkfl){0};
     if (ubwc && f->kind <= 2) { VkFormat x[VKFL_MAX]; pthread_mutex_lock(&g_vlmu); im->fl.nx = vl_formats(f->vk, im->w, im->h, (d->flags & NVN_TEXTURE_FLAGS_IMAGE) != 0, x, VL_PER_IMAGE); pthread_mutex_unlock(&g_vlmu); for (int k = 0; k < im->fl.nx; k++) im->fl.x[k] = (uint32_t)x[k]; }   // learned view formats
     if (ubwc) im->fl.alt = (uint32_t)alt; else im->fl.any = f->kind <= 2;
-    // PR #14: Turnip on Adreno 830 needs these views before the first
-    // dynamic resize. Keep previously learned formats and avoid duplicates.
-    if (ubwc && f->vk == VK_FORMAT_R8G8B8A8_UINT && !strcmp(DM_GAME_ID, "0400F5802371E000") &&
-        VKA_ENV("DM_ER_RGBA8_FMTLIST", V.driver_id == VK_DRIVER_ID_MESA_TURNIP && V.props.deviceID == 0x44050000)) {
+    // Elden Ring makes RGBA8_UINT targets and draws and samples them as UNORM and sRGB. An image made without those formats is viewed as UINT for as long as it lives, a wrong
+    // or empty picture, and learning (above) helps only the images made after it: on a first run the full-size target of the 3D scene, for one (a Thor's log: 1920x1080, seen
+    // before with 1166x992, 784x784 and 512x256), until the game is started again. PR #14 found it on an Adreno 830, for which alone these two were listed; no GPU can do
+    // without them. An Adreno 740 keeps the image compressed all the same (Mesa: ubwc_unorm_snorm_int_compatible)
+    if (ubwc && f->vk == VK_FORMAT_R8G8B8A8_UINT && !strcmp(DM_GAME_ID, "0400F5802371E000") && VKA_ENV("DM_ER_RGBA8_FMTLIST", 1)) {
         vkfl_include(&im->fl, f->vk, VK_FORMAT_R8G8B8A8_UNORM);
         vkfl_include(&im->fl, f->vk, VK_FORMAT_R8G8B8A8_SRGB);
     }

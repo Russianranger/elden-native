@@ -70,9 +70,11 @@ DM_ENV_LAUNCH_KEYS	internal	Input			text			both						Mac or iOS only
 DM_ER_840_PASSES	developer	Game			text			both							
 DM_ER_840_SHADERS	developer	Graphics			text			both							
 DM_ER_DLSS_FULL_RECT	developer	Graphics			text			both							
+DM_ER_DLSS_RANGE	developer	Graphics			text			both							
 DM_ER_DRS_LOCK	developer	Graphics			text			both							
 DM_ER_ENC_BATCH	developer	Game			text			both							
 DM_ER_ENC_PARK	developer	Game			text			both							
+DM_ER_FOG_QUADS	developer	Game			text			both							
 DM_ER_FOLIAGE	developer	Game			text			both							
 DM_ER_GRACE_QUADS	developer	Game			text			both							
 DM_ER_GRAPHICS	developer	Game			text			both							
@@ -91,6 +93,7 @@ DM_ER_RGBA8_FMTLIST	developer	Diagnostics			text			both
 DM_ER_RT_SERIAL	developer	Game			text			both							
 DM_ER_SCENE	developer	Game			text			both							
 DM_ER_SHADER_MATH	developer	Graphics			text			both							
+DM_ER_SPRITE_QUADS	developer	Game			text			both							
 DM_ER_TIMING	developer	Game			text			both							
 DM_ER_TRACE_IMAGES	developer	Game			text			both							
 DM_ER_TRIM	developer	Game			text			both							
@@ -782,6 +785,7 @@ DM_VK_SWAP_RB	developer	Diagnostics			text			both
 DM_VK_SYNCLOG	developer	Diagnostics			text			both							
 DM_VK_TBUF	developer	Graphics			text			both							
 DM_VK_TBUF_RECOPY	developer	Diagnostics			text			both							
+DM_VK_TESS_DECL	developer	Graphics			text			both							
 DM_VK_TEST_HANG	developer	Diagnostics			text			both							
 DM_VK_TEXU_ELEM	developer	Diagnostics			text			both							
 DM_VK_TEX_MEMO	developer	Memory			text			both							

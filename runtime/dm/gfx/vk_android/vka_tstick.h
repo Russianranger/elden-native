@@ -5,7 +5,10 @@
 // (docs/reference/frame-rate.md "GPU times off by one factor"). The host has two clocks for one stretch of time: a submission's last timestamp, in ticks, and the host
 // time its completion was processed. Over a window of VKTK_WINDOW_NS the ratio of their differences is the tick's real length; how late a completion is processed
 // (a fraction of a millisecond) is a few parts in ten thousand of the window. The median of VKTK_N windows is taken, so one in which the counter stood still (the
-// GPU powered down) or a completion came late does not decide. The driver's period is kept while the measure is within VKTK_TOL of it
+// GPU powered down) or a completion came late does not decide. The driver's period is kept while the measure is within VKTK_TOL of it. A GPU with next to nothing to draw is
+// powered down between any two frames, though, in every window: Elden Ring's first screens on an AYN Thor measured 3015 ns for the 52.08 the driver rightly gave, and every GPU
+// time read 58 times too long from then on (docs/reference/frame-rate.md). Standing still only makes the tick look longer, so a longer one is not taken from a driver that names
+// the rate every Adreno's counter has, and no measure is taken that is more than VKTK_FAR off
 #ifndef VKA_TSTICK_H
 #define VKA_TSTICK_H
 #include <stdint.h>
@@ -13,6 +16,8 @@
 #define VKTK_WINDOW_NS 2000000000ull
 enum { VKTK_N = 5 };
 #define VKTK_TOL 0.02
+#define VKTK_FAR 2.5
+#define VKTK_ADRENO_NS (1e9 / 19.2e6)
 
 typedef struct { uint64_t t0, h0; double w[VKTK_N]; int n; } vktk;
 
@@ -34,10 +39,11 @@ static inline double vktk_add(vktk *k, uint64_t ticks, uint64_t host_ns) {
     k->t0 = ticks; k->h0 = host_ns;
     return k->n >= VKTK_N ? vktk_median(k) : 0;
 }
-// The tick to use: the driver's, unless the measure is off it by more than VKTK_TOL
+// The tick to use: the driver's, unless the measure is off it by more than VKTK_TOL and can be right (above)
 static inline double vktk_pick(double driver_ns, double measured_ns) {
     if (!(measured_ns > 0) || !(driver_ns > 0)) return driver_ns;
-    double r = measured_ns / driver_ns;
+    double r = measured_ns / driver_ns, a = driver_ns / VKTK_ADRENO_NS;
+    if (r > VKTK_FAR || r < 1 / VKTK_FAR || (r > 1 && a > 0.99 && a < 1.01)) return driver_ns;
     return r > 1 + VKTK_TOL || r < 1 - VKTK_TOL ? measured_ns : driver_ns;
 }
 #endif

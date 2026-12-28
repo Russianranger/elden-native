@@ -626,6 +626,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Open:** GPU times in logs from before the fix on such a driver are low by the factor (T30 on an Adreno 740: multiply by 1.57), and so are the notes written from them. Why T30 reports 33.11 ns was not looked at (the driver's).
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) on an AYN Thor (Adreno 740, Android 13).
 
+### GPU times 58 times too long after the tick was measured on an idle GPU (Android)
+
+- **Symptom:** every GPU time in the log and the overlay is far too long (59 ms in menus, 900 to 1800 ms in a scene that runs at a steady 30 fps); ten seconds into the run the log says `the driver reports 52.08 ns a timestamp tick, but against the host clock its counter advances one tick in 3015.12 ns`.
+- **Cause:** the measurement above assumes that the counter stands still in at most a few of its windows. Elden Ring's first screens give an Adreno 740 about 0.2 ms of work a frame, and the GPU is powered down between any two frames: the counter ran for 0.57 ms of every 33.3, in all five windows, and their median was taken for the tick. The driver (Turnip 27.0.0) had been right.
+- **Fix:** `vka_tstick.h` `vktk_pick`: standing still only makes a tick look longer, so a longer measure does not replace a period of 52.08 ns, the rate of every Adreno's counter, and no measure more than 2.5 times off is taken. The log then says that the counter stands still and that the driver's period is kept.
+- **Check:** `dm/host/tests/t_android_tstick.c` (0.57 ms counted of every 33.3, and half of every frame).
+- **Found on:** [Elden Ring](../../dm/games/0400F5802371E000/game.tsv) on an AYN Thor, 2026-12-28.
+
 ### A desired present time chosen before the present's waits (Android)
 
 - **Symptom:** with display timing (`VK_GOOGLE_display_timing`) a frame meant to be held for its period went out late or untimed after a slow present: the desired time handed to `vkQueuePresentKHR` was already past.

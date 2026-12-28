@@ -33,7 +33,7 @@ int main(void) {
     CHECK(fabs(m / 33.11 - 1.573) < 0.003, "the factor its GPU times were low by: %.3f", m / 33.11);
     // a driver whose period is right keeps it to the digit
     CHECK(vktk_pick(52.08, m) == 52.08, "within the tolerance: the driver's period (%.4f measured)", m);
-    CHECK(vktk_pick(52.08, 52.08 * 1.019) == 52.08 && vktk_pick(52.08, 52.08 * 1.021) != 52.08 && vktk_pick(52.08, 52.08 * 0.979) != 52.08, "the tolerance's edges");
+    CHECK(vktk_pick(33.11, 33.11 * 1.019) == 33.11 && vktk_pick(33.11, 33.11 * 1.021) != 33.11 && vktk_pick(33.11, 33.11 * 0.979) != 33.11, "the tolerance's edges");
     CHECK(vktk_pick(52.08, 0) == 52.08 && vktk_pick(0, 50) == 0, "nothing measured, or no period: the driver's");
     // not before VKTK_N windows are in
     CHECK(run(19.2e6, 200000, 0, 0, 9, 0) == 0 && run(19.2e6, 200000, 0, 0, 11, 0) > 0, "five windows of two seconds");
@@ -43,6 +43,14 @@ int main(void) {
     // the counter stands still for 1.5 s in one window (that window reads long): the median holds
     m = run(19.2e6, 200000, 3.0, 1.5, 30, 0);
     CHECK(fabs(m / real - 1) < 0.001, "one window with the counter stopped: %.3f", m);
+    // the GPU powered down between frames, in every window: 0.57 ms counted of every 33.3 (Elden Ring's first screens on an AYN Thor, 3015 ns), or half of each frame
+    for (int busy = 0; busy < 2; busy++) {
+        vktk k = {0}; double x = 0; uint64_t host = 1000000000ull, ticks = 5000;
+        for (int f = 0; f < 400; f++) { host += 33333333; ticks += busy ? 320000 : 11056; double y = vktk_add(&k, ticks, host); if (y > 0) x = y; }
+        CHECK(busy ? fabs(x / 104.17 - 1) < 0.01 : fabs(x / 3015 - 1) < 0.01, "what the windows say then: %.1f", x);
+        CHECK(vktk_pick(52.08, x) == 52.08, "the driver's right period is kept: %.1f measured", x);
+        CHECK(busy || vktk_pick(33.11, x) == 33.11, "a measure that far off is no period: %.1f", x); }
+    CHECK(vktk_pick(52.08, 26.04) == 26.04, "a counter cannot run ahead: a shorter tick is the driver's error, an Adreno's rate or not");
     // samples out of order
     m = run(19.2e6, 200000, 0, 0, 20, 1);
     CHECK(fabs(m / real - 1) < 0.001, "samples out of order: %.3f", m);

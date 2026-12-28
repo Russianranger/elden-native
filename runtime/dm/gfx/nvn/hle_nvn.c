@@ -3194,13 +3194,20 @@ NVN_NOPROTO(nvnDlssNetworkBuilderSetMaxEvaluationEntries, void, dlss_builder_t *
 NVN_NOPROTO(nvnDlssNetworkBuilderSetTextureIDs, void, dlss_builder_t *b, const void *pool, const int *ids, int n) { (void)b; (void)pool; (void)ids; (void)n; }
 NVN_NOPROTO(nvnDlssNetworkBuilderSetStorage, void, dlss_builder_t *b, void *mem, size_t n) { (void)b; (void)mem; (void)n; }
 NVN_NOPROTO(nvnDlssNetworkBuilderGetStorageSize, size_t, const dlss_builder_t *b) { (void)b; return 0x1000; }   // the stand-in keeps its memory on the host's side; a page, for a game that allocates what it is told
-// The argument order is NGX's NGX_DLSS_GET_OPTIMAL_SETTINGS: optimal, largest and smallest input, sharpness (the game stores them so at main+0x1913cfc). One input size per method: no dynamic range
+// The argument order is NGX's NGX_DLSS_GET_OPTIMAL_SETTINGS: optimal, largest and smallest input, sharpness (the game stores them so at main+0x1913cfc). One input size per method: no dynamic range,
+// except for Elden Ring in handheld mode. Its resolution controller draws between half the output and all of it, and with half as the largest answer the game named 640x360 for a scene it drew at
+// 1280x720 (its jitter ran through 32 steps, as many as twice the size asks for). Method 0 is every ratio up to 2, so its range is what the controller uses. DM_ER_DLSS_RANGE=0: half only
 NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const dlss_builder_t *b, int *ow, int *oh, int *maxw, int *maxh, int *minw, int *minh, float *sharp) {
-    int f = dlss_factor(b->method), w = dlss_ceil_div(b->w, f), h = dlss_ceil_div(b->h, f);
+    int f = dlss_factor(b->method), w = dlss_ceil_div(b->w, f), h = dlss_ceil_div(b->h, f), lw = w, lh = h;
+    if (f == 2 && !strcmp(DM_GAME_ID, "0400F5802371E000") && dm_opmode() == 0) {
+        static int range = -1; if (range < 0) { const char *e = getenv("DM_ER_DLSS_RANGE"); range = !(e && !strcmp(e, "0")); }
+        if (range) { lw = b->w; lh = b->h; }
+        static int k; if (k < 4) { k++; LOG("[nvn] ER handheld: DLSS input for %dx%d: %dx%d, from %dx%d to %dx%d", b->w, b->h, w, h, w, h, lw, lh); }
+    }
     if (ow) *ow = w;
     if (oh) *oh = h;
-    if (maxw) *maxw = w;
-    if (maxh) *maxh = h;
+    if (maxw) *maxw = lw;
+    if (maxh) *maxh = lh;
     if (minw) *minw = w;
     if (minh) *minh = h;
     if (sharp) *sharp = 0;
