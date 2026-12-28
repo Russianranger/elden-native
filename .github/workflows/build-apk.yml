@@ -1,0 +1,130 @@
+# Builds the APK with both editions. No game files are involved.
+#
+# Signing: the fork's permanent key is not in this repository. Add it as two repository secrets
+# (Settings > Secrets and variables > Actions) and every run also gives a signed APK:
+#   NX_SIGN_P12   the keystore file, base64 encoded
+#   NX_SIGN_PASS  its password
+# Without them the APK keeps the runner's throwaway debug signature and has to be signed by hand.
+#
+# Release: push a tag such as v0.30.2, or start the workflow by hand and give it that tag. The APK then
+# waits in a draft release to be checked and published. The app's update check looks for Elden-Native.apk.
+name: Build APK
+
+on:
+  push:
+    branches: [main, thor-performance]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'images/**', 'runtime/wiki/**']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Put the APK in a draft release with this tag, for example v0.30.2 (empty for a plain build)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# A newer push takes the place of an older one's build. A release build has a group of its own, so no push stops it
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.release }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the Android SDK packages
+        run: |
+          set -eux
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" \
+            "ndk;28.2.13676358" "ndk;30.0.16248370" > /dev/null
+          rustup target add aarch64-linux-android
+          python3 -m venv "$RUNNER_TEMP/env"
+          "$RUNNER_TEMP/env/bin/pip" install --quiet fonttools
+
+      - name: Build
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          mkdir -p draft
+          "$RUNNER_TEMP/env/bin/python" build-standalone.py --dual-update --dsp
+
+      - name: Check the APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          "$RUNNER_TEMP/env/bin/python" runtime/android/test_dual_apk.py --dual-update
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Elden-Native-Thor-unsigned
+          path: |
+            draft/Elden-Native-Update.apk
+            draft/Elden-Native-Update.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  # Apart from the build, so that nothing the build downloads runs beside the key or a token that can write
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      # SHA-256 of the fork's signing certificate. Public: Android shows it for every installed app.
+      SIGNER_SHA256: 97de13f377eee898203ba77e29d0d14fa322008a2ee2241442c823b0d42962f4
+      HAVE_KEY: ${{ secrets.NX_SIGN_P12 != '' && secrets.NX_SIGN_PASS != '' }}
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: Elden-Native-Thor-unsigned
+
+      - name: Sign
+        if: env.HAVE_KEY == 'true'
+        env:
+          NX_SIGN_P12: ${{ secrets.NX_SIGN_P12 }}
+          NX_SIGN_PASS: ${{ secrets.NX_SIGN_PASS }}
+        run: |
+          set -eu
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          key="$RUNNER_TEMP/key.p12"
+          trap 'rm -f "$key"' EXIT
+          printf %s "$NX_SIGN_P12" | base64 -d > "$key"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-pass env:NX_SIGN_PASS \
+            --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+            --out Elden-Native.apk Elden-Native-Update.apk
+          "$tools/apksigner" verify --print-certs Elden-Native.apk | tee certs.txt
+          grep -qi "SHA-256 digest: $SIGNER_SHA256$" certs.txt || { echo "::error::Not signed with the fork's key"; exit 1; }
+          rm Elden-Native-Update.apk
+          sha256sum Elden-Native.apk > Elden-Native.apk.sha256
+
+      - uses: actions/upload-artifact@v5
+        if: env.HAVE_KEY == 'true'
+        with:
+          name: Elden-Native-Thor
+          path: |
+            Elden-Native.apk
+            Elden-Native.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Draft release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          files=(Elden-Native*.apk Elden-Native*.apk.sha256)
+          if [ "$HAVE_KEY" = true ]; then files=(Elden-Native.apk Elden-Native.apk.sha256); fi
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Elden Native Thor ${TAG#v}" --notes ""
+          gh release upload "$TAG" "${files[@]}" --clobber

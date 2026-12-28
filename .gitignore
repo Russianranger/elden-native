@@ -19,6 +19,7 @@
 !/scan_shaders.py
 !/survey.py
 !/test-phone.ps1
+!/.github/
 !/decoder/
 /decoder/*
 !/decoder/Cargo.toml
@@ -31,5 +32,7 @@
 *.apk
 *.jks
 *.keystore
+*.p12
+*.pfx
 local.properties
 .env

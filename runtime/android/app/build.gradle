@@ -16,6 +16,11 @@ nxGames.each { g ->
 def dualStage = providers.gradleProperty('nxPs4Stage').orNull
 def isolatedPs4 = dualStage && providers.gradleProperty('nxPs4Main').orNull != 'true'
 def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
+// -PnxForkId=<application ID> (with -PnxForkLabel=<name>) gives a fork's Play build its own app. A fork signs with its own key, and Android refuses to update an app
+// signed with another one, so the fork installs beside the original app and updates itself from its own releases (UpdateCheck.PROJECT)
+def nxForkId = providers.gradleProperty('nxForkId').getOrElse('')
+if (nxForkId && !(nxForkId ==~ /[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+/)) throw new GradleException("nxForkId must be an application ID in lower case, not $nxForkId")
+def nxForkLabel = providers.gradleProperty('nxForkLabel').getOrElse('Elden Native fork')
 // -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Elden Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
 def nxApp = providers.gradleProperty('nxApp').getOrElse('')
@@ -248,8 +253,8 @@ android {
 
     defaultConfig {
         if (dualStage) testInstrumentationRunner 'dev.unchartedg2.game.DualProbe'
-        applicationId isolatedPs4 ? 'dev.eldennative.android.dual' : nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.eldennative.android' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
-        resValue 'string', 'app_name', isolatedPs4 ? 'Elden Native Dual' : nxPlay || nxLive ? 'Elden Native' : nxApp ? nxLabel : 'Elden Native test'
+        applicationId isolatedPs4 ? 'dev.eldennative.android.dual' : nxLive ? 'dev.bananative.android' : nxPlay ? (nxForkId ?: 'dev.eldennative.android') : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
+        resValue 'string', 'app_name', isolatedPs4 ? 'Elden Native Dual' : nxPlay && nxForkId ? nxForkLabel : nxPlay || nxLive ? 'Elden Native' : nxApp ? nxLabel : 'Elden Native test'
         minSdk nxMinSdk
         targetSdk 35
         versionCode nxVersionCode

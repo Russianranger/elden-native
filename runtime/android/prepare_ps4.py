@@ -425,7 +425,8 @@ def populate(staged, apk):
         java = read(name).decode()
         java = java.replace('"com.daedalus.eldenring".equals(activity.getPackageName())', 'true')
         java = java.replace('"com.daedalus.eldenring".equals(getPackageName())', 'true')
-        java = java.replace('case "com.daedalus.eldenring":', 'case "dev.eldennative.android": case "dev.eldennative.android.dual":')
+        java = java.replace('case "com.daedalus.eldenring":',
+                            'case "dev.eldennative.android": case "dev.eldennative.android.dual": case "dev.eldennative.android.thor":')
         java = java.replace('getSharedPreferences("launcher"', 'getSharedPreferences("ps4_launcher"')
         if name.endswith("/PatchRecipe.java"):
             java = change(java, 'if (!ELDEN_RESOLUTIONS.contains(width + "x" + height)) {',

@@ -61,14 +61,16 @@ class DualBuild(unittest.TestCase):
         apk = Path(self.apk.filename)
         self.assertEqual(apk.with_suffix(".apk.sha256").read_text().split()[0],
                          hashlib.sha256(apk.read_bytes()).hexdigest())
-        sdk = Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk/build-tools"
-        tools = max((d for d in sdk.iterdir() if (d / "aapt2.exe").exists()
-                     and (d / "apksigner.bat").exists() and re.fullmatch(r"[0-9.]+", d.name)),
+        windows = os.name == "nt"
+        aapt2, apksigner = ("aapt2.exe", "apksigner.bat") if windows else ("aapt2", "apksigner")
+        sdk = Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk" if windows else Path(os.environ["ANDROID_HOME"])
+        tools = max((d for d in (sdk / "build-tools").iterdir() if (d / aapt2).exists()
+                     and (d / apksigner).exists() and re.fullmatch(r"[0-9.]+", d.name)),
                     key=lambda d: tuple(map(int, d.name.split("."))))
-        subprocess.run([tools / "apksigner.bat", "verify", apk], check=True)
-        xml = subprocess.check_output([tools / "aapt2.exe", "dump", "xmltree", apk,
+        subprocess.run([tools / apksigner, "verify", apk], check=True)
+        xml = subprocess.check_output([tools / aapt2, "dump", "xmltree", apk,
                                        "--file", "AndroidManifest.xml"]).decode()
-        self.assertIn('package="dev.eldennative.android"' if MAIN else 'package="dev.eldennative.android.dual"', xml)
+        self.assertIn('package="dev.eldennative.android.thor"' if MAIN else 'package="dev.eldennative.android.dual"', xml)
         self.assertRegex(xml, r':extractNativeLibs\(\w+\)=true')
         self.assertNotIn("E: instrumentation ", xml)
         blocks = re.split(r"(?m)^ +E: activity(?:-alias)? ", xml)[1:]
