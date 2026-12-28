@@ -1,0 +1,32 @@
+# One use: the APK was signed on a computer that holds the key. This branch carries only the difference that the
+# signature makes (public data, no key). The job applies it to the unsigned APK in the draft release and checks the result.
+name: Attach the signed APK
+on:
+  push:
+    branches: ['publish-v*']
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rebuild the signed APK, check it and attach it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SIGNER: 97de13f377eee898203ba77e29d0d14fa322008a2ee2241442c823b0d42962f4
+        run: |
+          set -eux
+          tag=${GITHUB_REF_NAME#publish-}
+          sudo apt-get install -y -qq xdelta3 > /dev/null
+          gh release download "$tag" --pattern Elden-Native-Update.apk
+          xdelta3 -d -s Elden-Native-Update.apk Elden-Native.apk.xdelta Elden-Native.apk
+          sha256sum -c Elden-Native.apk.sha256
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs Elden-Native.apk | tee certs.txt
+          grep -qi "SHA-256 digest: $SIGNER$" certs.txt
+          gh release upload "$tag" Elden-Native.apk Elden-Native.apk.sha256 --clobber
+          gh release delete-asset "$tag" Elden-Native-Update.apk --yes
+          gh release delete-asset "$tag" Elden-Native-Update.apk.sha256 --yes
