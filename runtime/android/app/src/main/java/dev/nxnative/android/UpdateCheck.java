@@ -52,7 +52,7 @@ final class UpdateCheck {
     }
 
     static final String REPO = "moceure/BananaNative";
-    static final String PROJECT = "0xm3trix/elden-native";
+    static final String PROJECT = "Russianranger/elden-native";   // this fork: its key signs the updates, and Android takes no other
     static final String PROJECT_URL = "https://" + GITHUB_HOST + "/" + PROJECT;
     static final Source ELDEN = github(PROJECT);
 

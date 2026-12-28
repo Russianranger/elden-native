@@ -21,8 +21,8 @@ public final class AboutPage {
         LinearLayout links = Ui.add(content, Ui.listCard(a), 8);
         links.addView(new Ui.Setting(a, R.drawable.ic_github, Tx.s(R.string.er_project),
                 v -> open(a, UpdateCheck.PROJECT_URL)).chevron(a).view);
-        links.addView(new Ui.Setting(a, R.drawable.er_bug, Tx.s(R.string.er_report),
-                v -> open(a, UpdateCheck.PROJECT_URL + "/issues/new")).chevron(a).view);
+        links.addView(new Ui.Setting(a, R.drawable.ic_github, "Elden Native by 0xm3trix",
+                v -> open(a, "https://github.com/0xm3trix/elden-native")).chevron(a).view);
         links.addView(new Ui.Setting(a, R.drawable.ic_github, "MaliBridge by ASEbrahim",
                 v -> open(a, "https://github.com/ASEbrahim/MaliBridge")).chevron(a).view);
         links.addView(new Ui.Setting(a, R.drawable.er_info, Tx.s(R.string.er_credits),
