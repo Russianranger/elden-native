@@ -9,7 +9,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
@@ -28,6 +30,93 @@ public final class ModsJvmTest {
         return b.toByteArray();
     }
 
+    /** A game's files as ModFit asks for them; a folder ends in '/' */
+    private static ModFit.Tree game(String... paths) {
+        return folder -> {
+            Map<String, Boolean> m = new HashMap<>();
+            String at = folder.isEmpty() ? "" : folder + "/";
+            for (String p : paths) if (p.startsWith(at) && p.length() > at.length()) {
+                String rest = p.substring(at.length());
+                int s = rest.indexOf('/');
+                m.merge(s < 0 ? rest : rest.substring(0, s), s >= 0, (x, y) -> x || y);
+            }
+            return m.isEmpty() ? null : m;
+        };
+    }
+    private static String refused(ModFit.Tree game, File root, String... entries) throws IOException {
+        int before = Mods.list(root).size();
+        try { Mods.importZip(new ByteArrayInputStream(zip(entries)), root, "No.zip", game); } catch (IOException e) { check(Mods.list(root).size() == before && root.list((d, n) -> n.startsWith(".")).length == 0, "nothing left of a refused mod"); return e.getMessage(); }
+        return "";
+    }
+
+    /** An import with the game's own file list: the folder a PC loader's mod keeps its files in, the game's spelling, what is no use here */
+    private static void fitted(File tmp) throws IOException {
+        File root = Mods.root(tmp, "0400F5802371E000");
+        ModFit.Tree er = game("regulation.bin", "msg/engus/item.msgbnd.dcx", "msg/engus/menu.msgbnd.dcx", "chr/c0000.chrbnd.dcx", "event/common.emevd.dcx", "version.txt");
+        Mods.Imported r = Mods.importZip(new ByteArrayInputStream(zip("Loader 2/config.toml", "Loader 2/loader.exe", "Loader 2/mod/Regulation.bin", "Loader 2/mod/msg/ENGUS/item.msgbnd.dcx", "Loader 2/mod/readme.txt",
+                "Loader 2/mod/chr/c9999.chrbnd.dcx", "Loader 2/mod/extra.dll", "Loader 2/mod/docs/how.md", "Loader 2/launch.bat")), root, "Big Mod.zip", er);
+        check(r.dir.getName().equals("Big Mod") && new File(r.dir, "regulation.bin").isFile() && new File(r.dir, "msg/engus/item.msgbnd.dcx").isFile() && new File(r.dir, "chr/c9999.chrbnd.dcx").isFile(), "the loader's mod folder is the root, names as the game spells them");
+        check(Mods.countFiles(r.dir) == 3 && r.files == 3 && r.left == 6 && r.programs == 3 && !new File(r.dir, "docs").exists(), "a loader, its settings and notes are left out: " + r.files + " " + r.left + " " + r.programs);
+        check(r.fit.replaced == 2 && r.fit.extra == 1 && r.fit.extras.equals(Collections.singletonList("chr/c9999.chrbnd.dcx")), "replaced and extra files");
+        r = Mods.importZip(new ByteArrayInputStream(zip("msg/engus/item.msgbnd.dcx", "version.txt")), root, "Text.zip", er);
+        check(r.fit.replaced == 2 && r.left == 0 && new File(r.dir, "version.txt").isFile(), "a flat mod; a text file the game has stays");
+        r = Mods.importZip(new ByteArrayInputStream(zip("engus/menu.msgbnd.dcx")), root, "Inside.zip", er);
+        check(new File(r.dir, "msg/engus/menu.msgbnd.dcx").isFile() && r.fit.replaced == 1, "a mod packed from inside a folder goes to its place");
+        r = Mods.importZip(new ByteArrayInputStream(zip("mod/regulation.bin", "mod/msg/engus/item.msgbnd.dcx", "mod/event/common.emevd.dcx", "optional/no fog/regulation.bin")), root, "Main.zip", er);
+        check(r.fit.replaced == 3 && r.left == 1, "the fullest folder wins over an option beside it");
+        ModFit.Tree deep = game("Data/regulation.bin", "Data/msg/engus/item.msgbnd.dcx", "boot.txt");
+        r = Mods.importZip(new ByteArrayInputStream(zip("mod/regulation.bin", "mod/msg/engus/item.msgbnd.dcx")), root, "Deep.zip", deep);
+        check(new File(r.dir, "Data/regulation.bin").isFile() && r.fit.replaced == 2, "a game that keeps its data one folder down");
+        check(refused(er, root, "A/regulation.bin", "B/regulation.bin").contains("more than one version of the mod (A, B)"), "two versions of a mod");
+        check(refused(er, root, "scripts/x.lua", "readme.txt").contains("none of its folders or files"), "nothing of this game");
+        check(refused(er, root, "chr/c1.chrbnd.dcx").contains("none of its files replaces one of this game's (chr/c1.chrbnd.dcx)"), "only files the game does not have");
+        String rar = "";
+        try { Mods.importZip(new ByteArrayInputStream("Rar!....".getBytes(StandardCharsets.UTF_8)), root, "x.rar", er); } catch (IOException e) { rar = e.getMessage(); }
+        check(rar.contains("not a .zip"), "another archive: " + rar);
+        check(EldenMods.media("c0000.chrbnd.dcx") && EldenMods.media("x.TPF") && EldenMods.media("a.wem") && !EldenMods.media("item.msgbnd.dcx") && !EldenMods.media("regulation.bin") && !EldenMods.media("a.emevd.dcx")
+                && !EldenMods.media("c0000.anibnd.dcx"), "models, textures, effects and sounds");
+        check(ModFit.program("A.DLL") && !ModFit.program("a.dcx") && ModFit.note("x.TOML") && !ModFit.note("x.bin"), "kinds of file");
+    }
+
+    /** The save of a start with a mod on, and setting it aside */
+    private static void ownSave(File tmp) throws IOException {
+        File save = new File(tmp, "saves/0400F5802371E000"), mod = Mods.saveFolder(save);
+        check(mod.getName().equals("0400F5802371E000-mods") && mod.getParentFile().equals(save.getParentFile()), "beside the app's save");
+        for (String f : new String[] {"", "_device", "_user_0123"}) { new File(save.getPath() + f).mkdirs(); new File(mod.getPath() + f).mkdirs(); Files.write(new File(mod.getPath() + f, "a").toPath(), new byte[] {1}); }
+        Files.write(new File(mod.getPath() + ".lock").toPath(), new byte[0]);
+        List<File> to = Mods.setAside(mod, "20270101-120000");
+        check(to.size() == 3 && to.get(0).getName().equals("0400F5802371E000-mods.20270101-120000") && new File(to.get(0).getPath() + "_device/a").isFile() && new File(to.get(0).getPath() + "_user_0123/a").isFile(), "set aside: " + to);
+        check(!mod.exists() && !new File(mod.getPath() + "_device").exists() && save.isDirectory() && new File(save.getPath() + "_device").isDirectory(), "the player's own save stays");
+        check(Mods.setAside(mod, "20270101-120001").isEmpty(), "nothing to set aside");
+        mod.mkdirs();
+        boolean taken = false;
+        try { Mods.setAside(mod, "20270101-120000"); } catch (IOException e) { taken = true; }
+        check(taken && mod.isDirectory(), "never over one already there");
+    }
+
+    private static void put(File f, String text) throws IOException { f.getParentFile().mkdirs(); Files.write(f.toPath(), text.getBytes(StandardCharsets.UTF_8)); }
+    private static String get(File f) throws IOException { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); }
+
+    /** What GameActivity.modSave does over several starts: the mods' save begins as the player's, goes its own way, and is never made again over what was played */
+    private static void twoSaves(File tmp) throws IOException {
+        File save = new File(tmp, "two/0400F5802371E000"), mod = Mods.saveFolder(save);
+        check(!SaveMigrate.needed(save, mod), "no save yet: nothing to copy");
+        put(new File(save, "ER0000"), "level 40");
+        put(new File(save, "sub/options"), "loud");
+        SaveStore.Manifest mine = SaveStore.scan(save);
+        check(SaveMigrate.needed(save, mod), "the first start with a mod on");
+        SaveMigrate.Result r = SaveMigrate.migrate(save, mod);
+        check(r.state == SaveMigrate.State.COPIED && r.copied.files == 2 && mine.diff(SaveStore.scan(mod)) == null, "a copy of the player's save: " + r);
+        put(new File(mod, "ER0000"), "level 41, a sword the game does not know");
+        check(mine.diff(SaveStore.scan(save)) == null, "the player's save is not changed");
+        put(new File(save, "ER0000"), "level 60");
+        check(!SaveMigrate.needed(save, mod) && SaveMigrate.migrate(save, mod).state == SaveMigrate.State.APP_HAS_SAVE && get(new File(mod, "ER0000")).startsWith("level 41"), "what was played with mods stays");
+        List<File> aside = Mods.setAside(mod, "20270102-090000");
+        check(aside.size() == 1 && get(new File(aside.get(0), "ER0000")).startsWith("level 41") && SaveMigrate.needed(save, mod), "set aside, kept");
+        check(SaveMigrate.migrate(save, mod).state == SaveMigrate.State.COPIED && get(new File(mod, "ER0000")).equals("level 60") && get(new File(save, "ER0000")).equals("level 60"), "and copied anew");
+        try (SaveStore.Lock l = SaveStore.lock(save)) { check(SaveMigrate.migrate(save, new File(tmp, "two/other")).state == SaveMigrate.State.FAILED, "a save in use is not copied: the start lets go of it first"); }
+    }
+
     public static void main(String[] args) throws Exception {
         File tmp = Files.createTempDirectory("mods").toFile();
         File root = Mods.root(tmp, "0400A3A01EE4C000");
@@ -40,19 +129,19 @@ public final class ModsJvmTest {
         check(Mods.safeName("...").equals("mod") && Mods.safeName(null).equals("mod") && Mods.safeName(".hidden.zip").equals("hidden"), "name never empty or hidden");
 
         // a flat zip is taken as it is; a wrapper folder named like the zip is dropped
-        Mods.Imported a = Mods.importZip(new ByteArrayInputStream(zip("motor_asset_re/a.bin", "motor_asset_re/b/c.bin")), root, "Flat.zip");
+        Mods.Imported a = Mods.importZip(new ByteArrayInputStream(zip("motor_asset_re/a.bin", "motor_asset_re/b/c.bin")), root, "Flat.zip", null);
         check(a.dir.getName().equals("Flat") && a.files == 2 && new File(a.dir, "motor_asset_re/a.bin").isFile(), "flat zip kept whole");
-        Mods.Imported w = Mods.importZip(new ByteArrayInputStream(zip("Wrapped/", "Wrapped/x.bin", "Wrapped/y/z.bin")), root, "Wrapped.zip");
+        Mods.Imported w = Mods.importZip(new ByteArrayInputStream(zip("Wrapped/", "Wrapped/x.bin", "Wrapped/y/z.bin")), root, "Wrapped.zip", null);
         check(new File(w.dir, "x.bin").isFile() && new File(w.dir, "y/z.bin").isFile() && !new File(w.dir, "Wrapped").exists(), "wrapper named like the zip dropped");
-        Mods.Imported v = Mods.importZip(new ByteArrayInputStream(zip("2.0.1/romfs/p.bin", "2.0.1/romfs/q.bin")), root, "Vers.zip");
+        Mods.Imported v = Mods.importZip(new ByteArrayInputStream(zip("2.0.1/romfs/p.bin", "2.0.1/romfs/q.bin")), root, "Vers.zip", null);
         check(new File(v.dir, "p.bin").isFile() && v.files == 2, "version and romfs wrappers dropped");
-        Mods.Imported s = Mods.importZip(new ByteArrayInputStream(zip("data/only.bin")), root, "Single.zip");
+        Mods.Imported s = Mods.importZip(new ByteArrayInputStream(zip("data/only.bin")), root, "Single.zip", null);
         check(new File(s.dir, "data/only.bin").isFile(), "a single folder that is not a wrapper stays (the game's own folder)");
-        Mods.Imported mac = Mods.importZip(new ByteArrayInputStream(zip("__MACOSX/._a", "m.bin", "dir/.DS_Store", "dir/n.bin")), root, "Mac.zip");
+        Mods.Imported mac = Mods.importZip(new ByteArrayInputStream(zip("__MACOSX/._a", "m.bin", "dir/.DS_Store", "dir/n.bin")), root, "Mac.zip", null);
         check(mac.files == 2 && !new File(mac.dir, "__MACOSX").exists(), "macOS metadata skipped: " + mac.files);
 
         // the same name again gets a number
-        Mods.Imported again = Mods.importZip(new ByteArrayInputStream(zip("k.bin")), root, "Flat.zip");
+        Mods.Imported again = Mods.importZip(new ByteArrayInputStream(zip("k.bin")), root, "Flat.zip", null);
         check(again.dir.getName().equals("Flat 2"), "name taken: " + again.dir.getName());
         check(Mods.names(root).equals(Arrays.asList("Flat", "Flat 2", "Mac", "Single", "Vers", "Wrapped")), "list by name: " + Mods.names(root));
         check(new File(root.getPath()).list((d, n) -> n.startsWith(".")).length == 0, "no temporary folder left");
@@ -61,12 +150,12 @@ public final class ModsJvmTest {
         for (String bad : new String[] {"../evil.bin", "a/../../evil.bin", "/abs.bin", "C:/win.bin", "a\\..\\..\\evil.bin"}) {
             int before = Mods.list(root).size();
             boolean refused = false;
-            try { Mods.importZip(new ByteArrayInputStream(zip(bad)), root, "Bad.zip"); } catch (IOException e) { refused = true; }
+            try { Mods.importZip(new ByteArrayInputStream(zip(bad)), root, "Bad.zip", null); } catch (IOException e) { refused = true; }
             check(refused && Mods.list(root).size() == before, "refused: " + bad);
         }
         check(!new File(root, "evil.bin").exists() && !new File(tmp, "evil.bin").exists() && !new File(tmp, "mods/evil.bin").exists(), "nothing written outside");
         boolean empty = false;
-        try { Mods.importZip(new ByteArrayInputStream(zip("only/")), root, "Empty.zip"); } catch (IOException e) { empty = true; }
+        try { Mods.importZip(new ByteArrayInputStream(zip("only/")), root, "Empty.zip", null); } catch (IOException e) { empty = true; }
         check(empty, "a zip with no files is refused");
 
         // the overlay: the mods that are on, in order, as a ':' list; added after the Resolution choice's
@@ -92,6 +181,10 @@ public final class ModsJvmTest {
         Mods.remove(root, "../Flat");
         Mods.remove(root, ".");
         check(!new File(root, "Wrapped").exists() && new File(root, "Flat").isDirectory(), "remove one mod only");
+
+        fitted(tmp);
+        ownSave(tmp);
+        twoSaves(tmp);
 
         Mods.deleteTree(tmp);
         System.out.println(fails == 0 ? "ok" : fails + " failures");

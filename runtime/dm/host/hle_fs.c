@@ -9,12 +9,14 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdatomic.h>
 #include "romfs_image.h"
 #include "nup_image.h"
+#include "romfs_facts.h"
 #include "save_sync.h"
 
 // Every take-over in this file runs on the big host stack (hle_bigstack.c): path buffers are sized by PATH_MAX and one file open takes 6-7 KB of stack, while a game's save thread can have as little as 8 KB (Super Mario 3D World + Bowser's Fury)
@@ -552,6 +554,35 @@ static Result err_res(const char *op, const char *path) {
 // Create directory / create file: if the target exists, answer "already exists" as a writable mount would -- that is the only failure the game understands (the original save storage never fails to write); with a generic failure it carries on with a null handle
 #define RW_CREATE() if (ro) { if (!access(hp, F_OK)) return RES_PATH_EXISTS; LOG("fs write to a read-only mount: %s", hp); return RES_FAIL; }
 
+// ---------- What the game's files are (DM_ROMFS_FACTS=1, set by the launcher for a game that takes mods; romfs_facts.h) ----------
+// Once a start, 40 s after the first mount and on a thread of the lowest priority, so that neither the start nor a frame waits for it. An image or a .nup only
+static int rom_facts_read(void *ctx, int64_t k, uint8_t *buf, size_t n) {
+    const romfs_img *m = ctx; const img_ent *x = &m->e[k];
+    return !(x->flags & IMG_ENT_ZSTD) && romfs_image_read(m->fd, buf, n, (off_t)x->a) ? (int)n : -1;
+}
+static int rom_facts_unpack(void *ctx, const uint8_t *in, size_t n, uint8_t *out, size_t m) {
+    (void)ctx;
+#ifdef DM_NUP_ZSTD
+    ZSTD_DStream *z = ZSTD_createDStream(); if (!z) return -1;
+    ZSTD_inBuffer i = {in, n, 0}; ZSTD_outBuffer o = {out, m, 0};
+    for (;;) { size_t was = i.pos + o.pos, r = ZSTD_decompressStream(z, &o, &i); if (ZSTD_isError(r) || !r || o.pos == o.size || i.pos + o.pos == was) break; }
+    ZSTD_freeDStream(z); return o.pos ? (int)o.pos : -1;
+#else
+    (void)in; (void)n; (void)out; (void)m; return -1;
+#endif
+}
+static void rom_facts_line(void *ctx, const char *l) { (void)ctx; LOG("game files: %s", l); }
+static void *rom_facts_run(void *arg) {
+    romfs_img *m = arg; plat_thread_set_name("rom facts"); setpriority(PRIO_PROCESS, 0, 19); sleep(40);
+    rf_io io = {rom_facts_read, rom_facts_unpack, rom_facts_line, m}; const char *ov = getenv("DM_ROMFS_OVERLAY");
+    rf_tree(m, &io); if (ov && *ov) rf_mods(m, img_find, ov, &io);
+    return NULL;
+}
+static void rom_facts(romfs_img *m) {
+    static _Atomic int once; const char *e = getenv("DM_ROMFS_FACTS"); pthread_t t;
+    if (e && atoi(e) && m && !atomic_exchange(&once, 1) && !pthread_create(&t, NULL, rom_facts_run, m)) pthread_detach(t);   // (an image mount stays for the run)
+}
+
 // ---------- Mount ----------
 HLE_FORCE("_ZN2nn2fs22QueryMountRomCacheSizeEPm", "fsp-srv; rom reads the host directory directly, the cache gets only the minimum size", Result, h_fs_QueryRomCache, size_t *out) { *out = 0x1000; return RES_OK; }
 HLE_FORCE("_ZN2nn2fs8MountRomEPKcPvm", "fsp-srv; rom → host RomFS directory", Result, h_fs_MountRom, const char *name, void *cache, size_t sz) { dm_thread_service_request();
@@ -563,6 +594,7 @@ HLE_FORCE("_ZN2nn2fs8MountRomEPKcPvm", "fsp-srv; rom → host RomFS directory", 
             strlcpy(g_mnt[i].overlay, getenv("DM_ROMFS_OVERLAY"), sizeof g_mnt[i].overlay); break;
         }
     }
+    if (r == RES_OK) { romfs_img *m = NULL; { PATH_LOCK(); for (int i = 0; i < g_nmnt; i++) if (mnt_named(&g_mnt[i], name)) { m = g_mnt[i].img; break; } } rom_facts(m); }
     return r;
 }
 // SDK 19+ overloads with a program index after the name (Metroid Prime 4: Beyond; a Switch 2 Edition's program 1, which reads program 0's RomFS too: Super Mario Bros. Wonder

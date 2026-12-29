@@ -214,6 +214,9 @@ main/java/dev/nxnative/android/GameActivity.java	copied once from
 main/java/dev/nxnative/android/GameActivity.java	): this start plays the save in 
 main/java/dev/nxnative/android/GameActivity.java	; the next start tries again
 main/java/dev/nxnative/android/GameActivity.java	not copied into the app's storage (
+main/java/dev/nxnative/android/GameActivity.java	the mods' own, 
+main/java/dev/nxnative/android/GameActivity.java	 files copied from 
+main/java/dev/nxnative/android/GameActivity.java	the mods' own; the player's is 
 main/java/dev/nxnative/android/GameActivity.java	the game's settings
 main/java/dev/nxnative/android/GameActivity.java	: 16:9 or wider, as shipped
 main/java/dev/nxnative/android/GameActivity.java	: about 16:9, nothing passed

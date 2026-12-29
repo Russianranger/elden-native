@@ -1728,6 +1728,7 @@ public final class MainActivity extends Activity {
             where.setTextSize(12);
             where.setTextIsSelectable(true);
             where.setPadding(dp(4), 0, dp(4), 0);
+            if (!ModsUi.overlay(this, g.titleId).isEmpty()) Ui.add(content, Ui.small(this, Tx.s(R.string.game_mods_save_here)), 6).setPadding(dp(4), 0, dp(4), 0);
             return;
         }
         // What the dump holds: base, updates, DLC (DumpLayout.contents, read off the main thread: a .nup's TOC is hashed)

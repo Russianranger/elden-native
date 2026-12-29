@@ -473,6 +473,35 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
+     * The save a start with a mod on plays (Mods.saveFolder), for save, the player's own: made at the first such start as a checked copy (SaveMigrate, which only reads the
+     * save it copies), for each user. What a mod does to a save, items and flags the game does not know, so never reaches the player's own. When the copy cannot be made the
+     * start stops: the player's save with a mod on and an empty one in its place would both be worse. Both saves' locks are held while the game runs, so nothing that asks
+     * whether the game runs (SaveUi.gameRunning) needs to know about the second
+     */
+    private File modSave(File save, String id) throws IOException {
+        File mod = ModsUi.save(this, id);
+        int copied = 0;
+        for (Users.User u : Users.list(this)) {
+            File from = Users.saveDir(save, u.uid), to = Users.saveDir(mod, u.uid);
+            if (!SaveMigrate.needed(from, to)) continue;
+            dropLock();   // the copy takes both saves' locks itself
+            SaveMigrate.Result r = SaveMigrate.migrate(from, to);
+            holdLock(save);
+            if (r.state == SaveMigrate.State.FAILED) throw new IOException(Tx.s(R.string.game_mods_save_failed, r.message));
+            if (r.state == SaveMigrate.State.COPIED) copied += r.copied.files;
+        }
+        holdModLock(mod);
+        try {
+            SaveStore.recoverLocked(mod);
+        } catch (IOException e) {
+            throw new IOException(Tx.s(R.string.game_mods_save_failed, e.getMessage()));
+        }
+        mkdirs(mod);
+        saveHow = copied > 0 ? "the mods' own, " + copied + " files copied from " + save : "the mods' own; the player's is " + save;
+        return mod;
+    }
+
+    /**
      * The default save: the app's saves/&lt;id&gt;, after the one-time copy of the old default's save into it (SaveMigrate: checked file by file, under both saves'
      * locks, never over a save the app has, the old folder only read). When the copy fails, this start plays the old folder, as before, and says so; the next start
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
@@ -852,7 +881,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
             String saveId = pack.application.isEmpty() ? id : pack.application;
-            File save = saveDir(files, game, saveId), temp = mkdirs(new File(files, "temp/" + id)), root = mkdirs(new File(files, "root"));
+            File save = saveDir(files, game, saveId);
+            if (testSave == null && !ModsUi.overlay(this, id).isEmpty()) save = modSave(save, saveId);
+            File temp = mkdirs(new File(files, "temp/" + id)), root = mkdirs(new File(files, "root"));
             // The DLC links live in internal app storage: the external files folder is shared storage (FUSE), which refuses symbolic links (errno not yet confirmed on a phone; a refused link is now a [RED] line), so
             // every link failed there and no game saw its DLC (docs/reference/packing.md "DLC links in shared storage"). Their targets stay where they are
             File aoc = aocLinks(mkdirs(new File(getFilesDir(), "aoc/" + id)), game, pack, nupFd);
@@ -922,6 +953,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 if (argLine != null) env.add(argLine);
                 sceneNote = SceneRes.note(scenes, sceneName, ov);
             }
+            if (sceneProf != null && sceneProf.mods) env.add("DM_ROMFS_FACTS=1");   // what the game's files are, and the mods' beside them, for the log (romfs_facts.h)
             Mods.addTo(env, ModsUi.overlay(this, id));   // the player's mods (Game settings › Mods), after the Resolution choice's overlay; a DM_ROMFS_OVERLAY line of the user's comes later and wins
             String resNote = resPresets.isEmpty() ? null   // the choice in force, for the log: which preset (or Advanced), and the window and scene it gave
                     : "[nxlaunch] resolution " + Prefs.resolutionChoice(this, id) + (Prefs.resPreset(this, id).isEmpty() ? " (nothing chosen: the earlier settings' match or the default)" : "")
@@ -1194,8 +1226,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     // ---- The save's lock (SaveStore.Lock on <save>.lock): taken before the save is recovered and kept while this process lives, so a backup or restore of this save
     // never runs beside the game (SaveUi asks SaveStore.inUse); the process ending releases it ----
-    private static SaveStore.Lock saveLock;
-    private static File saveLocked;
+    private static SaveStore.Lock saveLock, modLock;   // modLock: the mods' save, beside the player's own (modSave)
+    private static File saveLocked, modLocked;
 
     private static synchronized void holdLock(File save) throws IOException {
         if (saveLock != null && SaveStore.same(saveLocked, save)) return;   // this process holds it already (the game's screen opened again)
@@ -1204,6 +1236,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (saveLock != null) saveLock.close();
         saveLock = l;
         saveLocked = save;
+    }
+
+    private static synchronized void dropLock() {
+        if (saveLock != null) saveLock.close();
+        saveLock = null;
+        saveLocked = null;
+    }
+
+    private static synchronized void holdModLock(File mod) throws IOException {
+        if (modLock != null && SaveStore.same(modLocked, mod)) return;
+        SaveStore.Lock l = SaveStore.tryLock(mod);
+        if (l == null) throw new IOException("The save " + mod + " is in use. Try again in a moment.");
+        if (modLock != null) modLock.close();
+        modLock = l;
+        modLocked = mod;
     }
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */

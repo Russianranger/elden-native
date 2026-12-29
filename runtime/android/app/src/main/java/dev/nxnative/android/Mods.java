@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,10 +20,13 @@ import java.util.zip.ZipInputStream;
  * the first folder that has a file wins, then the dump). Each mod is a folder of the player's own, &lt;files&gt;/mods/&lt;title ID&gt;/&lt;name&gt;/, made from a .zip
  * ({@link #importZip}); the dump and the save are never touched. No Android classes: ModsJvmTest runs it on the JVM.
  * <ul>
- * <li>A zip is laid out as the game's RomFS. One outer folder (the zip's own name, a version such as 2.0.1, or "romfs") is dropped, so the folder that holds the game's
- *     files is the mod's root; a zip with several top-level entries is taken as it is.</li>
+ * <li>A zip is laid out as the game's RomFS. With the game's own file list at hand ({@link ModFit}) the folder in it that holds the game's top folders is the mod's root,
+ *     what lies beside it is left out, and names get the game's spelling. Without one, an outer folder (the zip's own name, a version such as 2.0.1, or "romfs") is
+ *     dropped and a zip with several top-level entries is taken as it is.</li>
  * <li>Entries are written only inside the mod's folder (a path with "..", an absolute path or a drive is refused), at most {@link #MAX_FILES} files and {@link #MAX_BYTES} bytes.</li>
  * <li>A mod the player turned off stays on disk and out of the overlay; the order is by name.</li>
+ * <li>A start with a mod on plays a save of its own ({@link #saveFolder}), made from the player's at the first such start (GameActivity.modSave): what a mod does to a save
+ *     never reaches the player's own.</li>
  * </ul>
  */
 final class Mods {
@@ -80,11 +84,36 @@ final class Mods {
         return n;
     }
 
+    /** The save a start with a mod on plays: a folder beside the app's own save of the game, with its device save and its other users' beside it as they are beside that one */
+    static File saveFolder(File appSave) { return new File(appSave.getPath() + "-mods"); }
+
+    /**
+     * Sets a mods' save aside under the same name with the time after it, with the folders beside it that belong to it, so the next start with a mod on makes a new copy of the
+     * player's save. Nothing is deleted. The caller holds the save's lock. The new names, main save first; IOException when one cannot be moved (those before it are moved back)
+     */
+    static List<File> setAside(File modSave, String stamp) throws IOException {
+        List<File[]> done = new ArrayList<>();
+        File[] all = modSave.getAbsoluteFile().getParentFile().listFiles(f -> f.isDirectory() && (f.getName().equals(modSave.getName()) || f.getName().startsWith(modSave.getName() + "_")));
+        if (all != null) Arrays.sort(all);
+        for (File f : all == null ? new File[0] : all) {
+            File to = new File(f.getParentFile(), modSave.getName() + "." + stamp + f.getName().substring(modSave.getName().length()));
+            if (to.exists() || !f.renameTo(to)) {
+                for (File[] d : done) d[1].renameTo(d[0]);
+                throw new IOException("cannot move " + f + " to " + to);
+            }
+            done.add(new File[] {f, to});
+        }
+        List<File> out = new ArrayList<>();
+        for (File[] d : done) out.add(d[1]);
+        return out;
+    }
+
     /** The result of an import */
     static final class Imported {
         final File dir;
-        final int files;
-        Imported(File dir, int files) { this.dir = dir; this.files = files; }
+        final int files, left, programs;   // the files kept; those of the zip left out (a loader's, notes, another folder's); how many of these only a PC runs
+        final ModFit.Fit fit;              // against the game's own files; null when those are not known
+        Imported(File dir, int files, int left, int programs, ModFit.Fit fit) { this.dir = dir; this.files = files; this.left = left; this.programs = programs; this.fit = fit; }
     }
 
     /** Whether a single top-level folder is only a wrapper: the zip's own name, a version number, or "romfs" */
@@ -92,25 +121,41 @@ final class Mods {
         return dir.equalsIgnoreCase("romfs") || dir.matches("[0-9][0-9.]*") || dir.equalsIgnoreCase(zipBase);
     }
 
-    /** Extract a zip into root/<name> (a name already taken gets " 2", " 3" …); nothing stays behind when it fails */
-    static Imported importZip(InputStream in, File root, String fileName) throws IOException {
+    /** Extract a zip into root/<name> (a name already taken gets " 2", " 3" …); nothing stays behind when it fails. game: the game's own files, null when they cannot be read */
+    static Imported importZip(InputStream in, File root, String fileName, ModFit.Tree game) throws IOException {
         String base = safeName(fileName);
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("the mods folder cannot be made");
         File tmp = new File(root, ".import-" + System.nanoTime());
         if (!tmp.mkdir()) throw new IOException("the mods folder cannot be written");
         try {
-            int files = extract(in, tmp);
+            BufferedInputStream b = new BufferedInputStream(in);
+            b.mark(8);
+            if (b.read() != 'P' || b.read() != 'K') throw new IOException("it is not a .zip (unpack a .rar or .7z and pack its files as a .zip)");
+            b.reset();
+            int files = extract(b, tmp);
             if (files == 0) throw new IOException("the zip has no files");
             File top = tmp;
-            for (int i = 0; i < 4; i++) {
+            String under = "";   // the folder of the game the mod belongs in
+            int programs = 0;
+            ModFit.Fit fit = null;
+            if (game != null) {
+                programs = ModFit.programs(tmp);
+                ModFit.Place p = ModFit.place(tmp, game);
+                if (p == null) throw new IOException("none of its folders or files is one of this game's");
+                top = p.root;
+                under = p.in;
+                fit = ModFit.fit(p, game);
+                if (fit.replaced == 0) throw new IOException(fit.extra == 0 ? "it has no files for this game" : "none of its files replaces one of this game's (" + fit.extras.get(0) + ")");
+            } else for (int i = 0; i < 4; i++) {
                 File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
                 if (kids != null && kids.length == 1 && kids[0].isDirectory() && wrapper(kids[0].getName(), base)) top = kids[0]; else break;
             }
             String name = base;
             for (int n = 2; new File(root, name).exists(); n++) name = base + " " + n;
-            File dest = new File(root, name);
-            if (!top.renameTo(dest)) throw new IOException("the mod cannot be placed");
-            return new Imported(dest, files);
+            File dest = new File(root, name), at = under.isEmpty() ? dest : new File(dest, under);
+            if (!under.isEmpty() && !at.getParentFile().mkdirs() || !top.renameTo(at)) throw new IOException("the mod cannot be placed");
+            int kept = fit == null ? files : fit.replaced + fit.extra;
+            return new Imported(dest, kept, files - kept, programs, fit);
         } finally {
             deleteTree(tmp);
         }
