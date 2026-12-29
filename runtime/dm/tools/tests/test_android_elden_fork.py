@@ -1,5 +1,5 @@
-"""This fork's additions for the AYN Thor: Console mode (EldenHandheld.java), the 120 Hz request (EvenPace.java), the frame wait and their wiring to the game's
-start. The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_tickwait.c, t_android_er_view.c, t_android_er_tess.c). The JVM
+"""This fork's additions for the AYN Thor: Console mode (EldenHandheld.java), the 120 Hz request (EvenPace.java), the even beat, the frame wait and their wiring to the game's
+start. The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_beat.c, t_android_tickwait.c, t_android_er_view.c, t_android_er_tess.c). The JVM
 part is skipped without a JDK."""
 import re
 import shutil
@@ -35,9 +35,20 @@ class Wiring(unittest.TestCase):
         self.assertIn('static int er_drs_lock(void) { return vka_er_handheld() && ', x)
         self.assertIn('if (hh && sx >= 0 && sy >= 0 && !sl && VKA_ENV("DM_ER_DLSS_FULL_RECT", 1))', x)
         self.assertEqual(re.findall(r'.*er_view_note\(&vp.*', d), ['    if (vka_er_handheld() && !d->rast_discard) er_view_note(&vp, &scr);'])
-        self.assertIn('(vka_er_handheld() && (!limit || limit == 60))', p)
+        self.assertIn('if (odd_rate(fps) || (vka_er_handheld() && limit >= 0)) fps = 120;', p)   # as EvenPace.fast asks for the display's mode
         self.assertIn('if (f == 2 && !strcmp(DM_GAME_ID, "0400F5802371E000") && dm_opmode() == 0) {', read(REPO / 'dm/gfx/nvn/hle_nvn.c'))   # the DLSS input range
         self.assertNotIn('gpu_timestamps', read(REPO / 'dm/games/0400F5802371E000/game.tsv'))   # the resolution controller reads what the original app gives it
+
+    def test_the_even_beat_is_for_a_limit_below_60(self):
+        # vka_beat.h: the game's own frames under a limit below 60, with display timing; switched off, the frames go out as before and are still measured
+        p, g = read(VKA / 'vka_present.c'), read(REPO / 'dm/games/0400F5802371E000/game.tsv')
+        self.assertIn('int beat_want = VKA_ENV("DM_VK_BEAT", DM_GAME_PRESENT_BEAT);', p)
+        self.assertIn('V.display_timing && limit > 0 && limit < 60 && !it->planned ?', p)
+        self.assertIn('int dm_fps_cap_get(void), limit = it->src || g_fg_on ? -1 : dm_fps_cap_get();', p)   # no generated frame, none with frame generation on
+        self.assertIn('if (beat && !g_beat.off) { want = on_beat; g_last_desired = 0; }', p)
+        self.assertIn('g_beat.off = g_beat.bias = 0; vb_reset(&g_beat);', p[p.index('static int swap_create(void)'):p.index('static void window_take(void)')])   # a new swapchain has no timing of the old one's frames
+        self.assertLess(p.index('pr = vk.vkQueuePresentKHR'), p.index('vb_handed(&g_beat'))
+        self.assertIn('\npresent_beat\ton\n', g)
 
     def test_the_frame_wait_is_slept_through(self):
         # tickwait.h, asked only where a profile says the game's own limiter polls the clock: every other game's reads cost what they did

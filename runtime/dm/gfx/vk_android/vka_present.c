@@ -25,6 +25,7 @@
 #endif
 #include "vka_present_fit.h"
 #include "vka_er_pace.h"
+#include "vka_beat.h"
 #include "vka_ovl.h"
 #include <android/native_window.h>
 #include <unistd.h>
@@ -71,6 +72,7 @@ static VkImage g_simg[MAXIMG]; static VkSemaphore g_sdone[MAXIMG]; static uint32
 static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore acq; vka_img *held; int used; } g_fr[NFRAME];
 static VkCommandPool g_ppool; static unsigned g_fi;
 static uint64_t g_refresh_ns, g_last_desired, g_drawable_ns;
+static vka_beat g_beat;   // a limited frame rate on an even beat (vka_beat.h, present thread)
 static int g_recreate;
 static struct { uint64_t n; double t; } g_pres[PRING];
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
@@ -740,6 +742,7 @@ static int swap_create(void) {
     if (V.display_timing && vk.vkGetRefreshCycleDurationGOOGLE) { VkRefreshCycleDurationGOOGLE rc; if (!vk.vkGetRefreshCycleDurationGOOGLE(V.dev, sw, &rc)) g_refresh_ns = rc.refreshDuration; }
     g_last_desired = 0; g_recreate = 0;
     g_refresh_n = 0;
+    g_beat.off = g_beat.bias = 0; vb_reset(&g_beat);
     VLOG("swapchain %ux%u, %u images, format %d, FIFO, transform %#x (surface %#x%s), refresh %.2f Hz%s", ext.width, ext.height, g_nimg, pick.format, pre, caps.currentTransform,
          rot_rotates(pre) ? ": pre-rotated" : rot_rotates(caps.currentTransform) ? ": the compositor rotates" : "", g_refresh_ns ? 1e9 / g_refresh_ns : 0.0,
          V.display_timing ? ", display timing" : "");
@@ -779,6 +782,7 @@ static void timing_poll(void) {
     if (vk.vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &n, pt) < 0) return;
     for (uint32_t i = 0; i < n; i++) {
         pres_note(pt[i].presentID, pt[i].actualPresentTime / 1e9);
+        vb_seen(&g_beat, pt[i].presentID, pt[i].actualPresentTime, pt[i].earliestPresentTime, (int64_t)pt[i].presentMargin);
 #ifdef NX_LSFG
         zero_shown(pt[i].desiredPresentTime, pt[i].actualPresentTime, pt[i].presentID != 0);
 #endif
@@ -807,8 +811,9 @@ static void suboptimal(void) {
 // Honor panel (LTPO) to 30 Hz and back: 24-46 changes to 30 Hz in a 3-minute run (stutter-agent base1 / base2), and the first frames at 60 after each were shown at 30 Hz
 // until the panel came back up, a hitch at every switch. With the panel held at 60 Hz a 30 fps stretch is shown by display timing, each image for two refreshes
 // A frame limit that does not divide 60 (40, 45 fps) asks for a 120 Hz panel, whatever the game's own interval: 40 fps is three refreshes there, but one and two in turn at
-// 60 Hz. So does Elden Ring's handheld mode without a limit below 60: its own frame times include 40 fps (loader.c elden_timing), and 120 holds 30 and 60 too. A new limit
-// takes effect at once, without the hold (after PR #18 by s7oth). limit: -1 with frame generation, which fits a rate of its own to it (vka_framegen.c)
+// 60 Hz. So does Elden Ring's handheld mode, whatever its limit: its own frame times include 40 fps (loader.c elden_timing), 120 holds 30 and 60 too, and a frame that misses
+// its refresh there is 8.3 ms late instead of 16.7. A new limit takes effect at once, without the hold (after PR #18 by s7oth). limit: -1 with frame generation, which fits a
+// rate of its own to it (vka_framegen.c)
 static int odd_rate(int fps) { return fps > 0 && fps < 60 && 60 % fps; }
 static void frame_rate(double period, int limit) {
     int fps = period > 0 ? (int)(1 / period + 0.5) : 0;
@@ -819,7 +824,7 @@ static void frame_rate(double period, int limit) {
         if (fps >= top || limit != limit_was || !hold || now - top_t > hold) { top = fps; top_t = now; limit_was = limit; }
         fps = top;
     }
-    if (odd_rate(fps) || (vka_er_handheld() && (!limit || limit == 60))) fps = 120;
+    if (odd_rate(fps) || (vka_er_handheld() && limit >= 0)) fps = 120;
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
@@ -828,12 +833,13 @@ static void frame_rate(double period, int limit) {
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
+static int g_beat_on;   // the last frame was one for the even beat (present thread): its refreshes are counted, so the refresh is read on
 static int g_fg_on;   // frame generation on (present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
 static void refresh_poll(void) {
     if (!V.display_timing || !vk.vkGetRefreshCycleDurationGOOGLE) return;
-    // After a window frame rate change every 30 presents until 300; with frame generation on also every 240 after that (the panel may change on its own: LTPO, thermal)
+    // After a window frame rate change every 30 presents until 300; with frame generation or the even beat on also every 240 after that (the panel may change on its own: LTPO, thermal)
     static unsigned slow;
-    if (g_refresh_n ? ++g_refresh_n % 30 : !g_fg_on || ++slow % 240) return;
+    if (g_refresh_n ? ++g_refresh_n % 30 : (!g_fg_on && !g_beat_on) || ++slow % 240) return;
     VkRefreshCycleDurationGOOGLE rc;
     // A reading within 1 % of the last is the same refresh (the driver's estimate drifts by 0.01-0.02 Hz: 60.22 / 60.23 / 60.24 Hz): taken without a line, and the chain of
     // desired present times goes on; before 2026-11-03 each drift logged a line and restarted the chain (one frame paced from "now" instead of its slot)
@@ -1012,6 +1018,13 @@ static int present_one(const pq_item *it) {
     int dm_fps_cap_get(void), limit = it->src || g_fg_on ? -1 : dm_fps_cap_get();
     double pace = odd_rate(limit) && 1.0 / limit > it->period ? 1.0 / limit : it->period;
     frame_rate(pace, limit); refresh_poll();
+    // A limit below 60 on an even beat (vka_beat.h; the profile's present_beat, DM_VK_BEAT=0 / 1 live): the refreshes this frame stays, 0 = the times below. With the profile's key
+    // the frames are measured either way, so the log has the same line with the beat switched off
+    int beat_want = VKA_ENV("DM_VK_BEAT", DM_GAME_PRESENT_BEAT);
+    unsigned beat = (beat_want || DM_GAME_PRESENT_BEAT) && V.display_timing && limit > 0 && limit < 60 && !it->planned ?
+        vb_refreshes((uint64_t)(1e9 * (1.0 / limit > it->period ? 1.0 / limit : it->period)), g_refresh_ns) : 0;
+    g_beat_on = beat > 0;
+    if (g_beat.off != 1) g_beat.off = beat_want ? 0 : 2;
     // The frame done on the GPU before the queue lock is taken: a submission that waits for a timeline value still pending can block inside vkQueueSubmit until it is
     // signalled (Turnip on KGSL emulates timeline semaphores: 25-35 ms a frame with the lock held, so every replay submission behind it waited; Ocarina of Time's note).
     // The copy cannot start before the frame ends anyway; only a value already handed to the queue is waited for here (a later one is handled under the lock below)
@@ -1087,7 +1100,9 @@ static int present_one(const pq_item *it) {
         // and with their hold under 1.5 refreshes (4x at 25 fps: 10 ms) they went out untimed, two landed in one refresh and the compositor dropped one (on the Portal
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)
         if (g_fg_on && g_refresh_ns && period < g_refresh_ns) period = g_refresh_ns;
-        if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
+        uint64_t on_beat = beat ? vb_want(&g_beat, (uint32_t)it->ticket, now_ns(), g_refresh_ns, beat) : 0;
+        if (beat && !g_beat.off) { want = on_beat; g_last_desired = 0; }   // (0 until the first frames are measured: as soon as possible)
+        else if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
             uint64_t now = now_ns(); want = g_last_desired ? g_last_desired + period : now;
             if (want < now) want = now;
             g_last_desired = want; want -= g_refresh_ns / 2;
@@ -1110,6 +1125,7 @@ static int present_one(const pq_item *it) {
         pr = vk.vkQueuePresentKHR(V.q, &pi);
     }
     uint64_t end = now_ns();
+    if (beat) vb_handed(&g_beat, (uint32_t)it->ticket, end);
     vka_qhold_add(0, th1 - th0); vka_qhold_add(1, end - th2);
     pthread_mutex_unlock(&V.qmu);
     // A suboptimal present was shown all the same: without pre-rotation Android calls every one of a turned screen that (suboptimal(), above), and the measurements never got started
@@ -1128,6 +1144,8 @@ static int present_one(const pq_item *it) {
     else if (pr == VK_SUBOPTIMAL_KHR) suboptimal();
     else if (pr) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkQueuePresentKHR %d", pr); }
     timing_poll();
+    if (beat) { static unsigned n; char l[500]; n++;
+        if ((n == 300 || n == 900 || n % 1800 == 0) && vb_line(&g_beat, l, sizeof l)) VLOG("beat up to present %llu (limit %d): %s", (unsigned long long)it->ticket, limit, l); }
     return 1;
 }
 

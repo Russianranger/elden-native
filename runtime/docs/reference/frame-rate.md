@@ -427,6 +427,16 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** the window gets the highest rate the game used within `DM_VK_FRAME_RATE_HOLD` ms (default 5000, live; 0 = every change as before): up at once, down only after the lower rate held that long; a 30 fps stretch inside it is held on screen for two refreshes by display timing. A refresh reading within 1 % of the last keeps the chain and logs nothing.
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) on the Honor PNM-N49: 52-80 window rate changes and 29-46 switches of the panel to 30 Hz in 3-minute level runs (stutter-agent base1 / base2), 89-149 `display refresh` lines a run. Not yet checked on the phone.
 
+### Frames of a steady limit shown one refresh late now and then (Android)
+
+- **Symptom:** (Android) the frame rate counter stays at 30.0, and still a pan has a small hitch every few seconds: one frame is on screen for 50 ms and the next for 16.7 (at 60 Hz). An AYN Thor's calm stretches had 106 such frames in 15,600.
+- **Cause:** a frame goes to the screen at the first refresh it is ready for. The time from a frame's start to its end changes by some milliseconds from frame to frame (GPU work, the queue, the present call itself, which took about 7 ms in the open), so when it lies near a refresh some frames miss it.
+- **Fix:** profile key `present_beat` (`vka_beat.h`, `vka_present.c`). With a frame limit below 60 each frame is given the refresh a whole number after the last frame's (30 fps: 2 at 60 Hz, 4 at 120 Hz) as its desired present time (`VK_GOOGLE_display_timing`; half a refresh before it, as the compositor shows an image at the first refresh after that time). What a frame needs from its present call to the screen comes from the timing of the last 64. One that cannot make its refresh moves the beat on; a beat with more than a refresh to spare for 90 frames moves back. The timing of a panel that is a refresh behind the compositor's count is told from a frame that needs more time, and a driver that reports no margins is left alone. Handheld mode asks for the 120 Hz mode at every limit, where a missed refresh costs 8.3 ms. `DM_VK_BEAT=0` (live) turns it off; the log's `beat up to present` lines count the frames either way.
+- **Cost:** a frame is shown later than it could be: 4 to 10 ms at 120 Hz in the simulation, 15 in its most uneven scene. The step from 60 to 120 Hz gives about 8 back.
+- **Found on:** Elden Ring Tarnished Edition (`0400F5802371E000`) on an AYN Thor (0.30.2, cap 30, panel at 60 Hz).
+- **Check:** `t_android_beat`, a simulated game, GPU, queue and compositor: evenly shown frames from 60 % to 99.6 % in the most uneven scene and from 92 % to 100 % in a calm one; over 60 made-up phones and scenes never worse by more than 0.05 points, and no frame lost.
+- **Not checked:** a run on the Thor.
+
 ### Frame generation on a panel kept at 60 Hz
 
 - **Symptom:** (Android) with frame generation on, a 60 fps game runs at 30 fps where it would not generate (menus, title), and loads take longer in wall time: Donkey Kong Bananza reached its level 18 s later (mark 51.5 s against 33.4 s with frame generation off) at the same frame count. The level's own load time is unchanged. The log shows the swapchain refresh at 60.00 Hz although the window asked for 120.

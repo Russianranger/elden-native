@@ -8,12 +8,11 @@ final class EvenPace {
     private EvenPace() {}
 
     /**
-     * Whether to ask for 120 Hz. limit: the frame limit, 0 for 60 fps (Prefs.PACE_CAPS). handheld: Elden Ring's handheld mode, whose own frame times include 40 fps, so it is
-     * better off there too unless a limit that 60 Hz shows evenly is set
+     * Whether to ask for 120 Hz. limit: the frame limit, 0 for 60 fps (Prefs.PACE_CAPS). handheld: Elden Ring's handheld mode, which is better off there with any limit: its
+     * own frame times include 40 fps, and at 30 a frame that misses its refresh is late by 8.3 ms instead of 16.7 (the host's frame_rate asks for the same, vka_present.c)
      */
     static boolean fast(int limit, boolean handheld) {
-        if (limit <= 0 || limit >= 60) return handheld;
-        return 60 % limit != 0;
+        return handheld || limit > 0 && limit < 60 && 60 % limit != 0;
     }
 
     /**

@@ -1438,8 +1438,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * The display at 120 Hz for a frame limit that 60 Hz cannot show evenly (EvenPace), left to Android otherwise. Frame generation asks for its own rate. Android's refresh
-     * setting still wins: a display held to 60 Hz there stays at 60
+     * The display at 120 Hz for a frame limit that 60 Hz cannot show evenly and for handheld mode (EvenPace), left to Android otherwise. Frame generation asks for its own rate.
+     * Android's refresh setting still wins: a display held to 60 Hz there stays at 60
      */
     void evenPace() {
         String id = titleId();

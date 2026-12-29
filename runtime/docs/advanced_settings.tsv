@@ -518,6 +518,7 @@ DM_VK_BANDS	developer	Graphics			text			both
 DM_VK_BAR_KEEP	developer	Diagnostics			text			both							
 DM_VK_BAR_NARROW	developer	Graphics			text			both							
 DM_VK_BC_RT	developer	Graphics			text			both							
+DM_VK_BEAT	advanced	Performance	Even frame pacing	movement judders at a steady 30 or 40 FPS (On), or controls feel slower than before (Off)	choice	Off=0;On=1	On	game			present_beat	0400F5802371E000			live
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both							
 DM_VK_BIND_LOG	developer	Diagnostics			text			both							
 DM_VK_BISECT	developer	Diagnostics			text			both							
