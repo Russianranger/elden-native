@@ -12,6 +12,9 @@ A fork of [Elden Native](https://github.com/0xm3trix/elden-native) 0.30 by 0xm3t
 
 - **Picture fixes.** Sparks, dust and some smoke are drawn whole; half of each was missing along its diagonal. Pictures the game composes while it runs have the right colors from the first start, instead of after a restart.
 - **The hold at 30 FPS on 120 Hz screens.** With **60 FPS timing** on and the frame rate cap at 60, the app tries a different way of handing over frames for a few seconds and keeps it only while frames come at least 6% faster. The original app does something similar on 60 Hz screens only.
+- **Even frame pacing.** At a cap of 30 or 40 every frame stays on the screen for the same time. Console mode asks for the screen's 120 Hz mode, where a late frame is noticed less. New in 0.30.3.
+- **Less heat at 30 FPS.** The game waited for its next frame with a processor core running at full speed. Now that core rests. New in 0.30.3.
+- **Mods (experimental).** **Performance → Game → Mods** takes a `.zip` with replacement files. While a mod is on, the game uses a copy of your save. Most mods are made for the PC and may not work; [THOR.md](THOR.md#mods) says what to expect. New in 0.30.3.
 - **An even 40 FPS.** A cap of 40 or 45 lifts the game's own wait for 30 FPS and asks for the screen's 120 Hz mode, where every frame at 40 stays for three refreshes. Set the device's own refresh rate to 120 Hz, or it stays at 60.
 - **Console mode (experimental).** **Picture → Console mode** runs the game's handheld mode with a 3D picture of 1536 × 864, 1280 × 720 or 960 × 540, smoothed over several frames as the game expects. Menus and text stay at 1080p. Based on work by [s7oth](https://github.com/0xm3trix/elden-native/pull/14), who measured it on an Odin 3. Go back to **Docked** if the picture looks wrong.
 - **Less memory on devices with 12 GB or less.**

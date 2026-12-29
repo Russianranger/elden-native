@@ -1,8 +1,36 @@
 # Testing on an AYN Thor
 
-Fork 0.30.2 has been checked on a PC: it compiles, its logic passes unit tests, the picture step of Console mode was run on a software GPU, and the APK passes the build's checks. The fixes below have not run on an AYN Thor yet. These notes say how to tell whether each one works there.
+What 0.30.2 fixed has been confirmed by a run on an AYN Thor. What 0.30.3 adds has been checked on a PC only: it compiles, its logic passes unit tests and simulations, and the frame wait and the mod files were run through the app's own code in an emulator. These notes say how to tell whether each part works on the device.
 
 Compare one change at a time: the same spot, camera still, native frames (frame generation off), a minute each, in the order off, on, on, off, so that a warming device does not favour one side. The logs are in `Android/data/dev.eldennative.android.thor/files/logs`.
+
+## What is new in 0.30.3
+
+| Change | What to expect | What the log says | How to turn it off |
+| --- | --- | --- | --- |
+| The wait for the next frame sleeps | Less heat and a longer battery at the same frame rate. The game waited for its next frame by asking for the time over and over, which keeps a processor core fully busy. | `frame wait: ... waits of 14.1 ms, 12.3 ms of each slept` | **Rest during frame waits** |
+| Even frame pacing, with the screen at 120 Hz | At a 30 or 40 FPS cap every frame stays on the screen for the same time, so slow pans judder less. Set the device's own refresh rate to 120 Hz, or it stays at 60 and a late frame costs twice as much. | `beat up to present ...: 99.9 % of 1795 frames stayed that long`, `panel 120.00 Hz` | **Even frame pacing** |
+| Mods (experimental) | See below | `game files: ...` | Turn the mod off |
+
+Both switches are under **Performance → Advanced → Advanced switches**. Even frame pacing can also be switched in the game's own panel, which makes it easy to compare.
+
+### Mods
+
+**Performance → Game → Mods** imports a `.zip` with files that replace the game's own. Most mods are made for the PC version, and nobody has tried one here yet, so start with a small one that changes texts or numbers.
+
+- With a mod on, the game uses a save of its own: a copy of yours, made at the first such start. Your own save is not changed. **Copy my save for the mods again** puts the mods' save aside and starts from yours once more.
+- The app finds the folder in the `.zip` that belongs to the game and says how many of its files the game has, how many it does not have, and what was left out.
+- A mod that needs a `.dll` does not do here what it does on a PC. Models, textures, effects and sounds made for the PC probably do not work.
+- About 40 seconds after a start the log lists what kind of files the game has and how the mod's files compare. `another form` behind a file means that the two are packed differently, and the game may not read the mod's.
+
+## What the second run showed
+
+One run of 0.30.2 on the same Thor (28 December 2026): 14 minutes of play, handheld at 960 × 540, frame rate cap 30.
+
+- No faults in the picture. The log agrees: the scene changed its size 0 times in 21,600 frames, and the smoothing and the picture formats are the ones meant.
+- It held 30 FPS for 94 % of the time. It dipped to 27 FPS twice and to 22 once. The first dip came from the graphics, the other two from the game's main thread, the last with heavy graphics as well.
+- Graphics took about 15 ms a frame indoors and 22 in the open, no less than in the first run at 1280 × 720. The smaller size gains nothing here.
+- The processor was held to 2.3 and 2.5 GHz of its 2.8 and 3.2 from the start. The device's highest performance profile may lift that.
 
 ## What the first run showed
 
