@@ -33,6 +33,14 @@ class Mods(unittest.TestCase):
         self.assertEqual(body.count('return '), 1)
         self.assertIn('return mod;', body)
         self.assertIn('env.add("DM_ROMFS_FACTS=1")', a)
+        self.assertIn('env.add("DM_RULES=1")', a)
+
+    def test_the_host_reads_the_rules_the_import_keeps(self):
+        self.assertIn('RULES = "rules.txt"', (SRC / 'ModFit.java').read_text(encoding='utf-8'))
+        host = (REPO / 'dm/host/hle_rules.c').read_text(encoding='utf-8')
+        self.assertIn('"%s/rules.txt"', host)
+        self.assertIn('getenv("DM_RULES")', host)
+        self.assertIn('dm_rules_start();', (REPO / 'dm/host/main.c').read_text(encoding='utf-8'))
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_jvm(self):

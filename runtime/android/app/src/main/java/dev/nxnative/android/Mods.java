@@ -23,6 +23,7 @@ import java.util.zip.ZipInputStream;
  * <li>A zip is laid out as the game's RomFS. With the game's own file list at hand ({@link ModFit}) the folder in it that holds the game's top folders is the mod's root,
  *     what lies beside it is left out, and names get the game's spelling. Without one, an outer folder (the zip's own name, a version such as 2.0.1, or "romfs") is
  *     dropped and a zip with several top-level entries is taken as it is.</li>
+ * <li>A mod may be rules for the game's own values alone, or have them beside its files: a rules.txt at its top ({@link ModFit#RULES}), which the host applies in the game's memory.</li>
  * <li>Entries are written only inside the mod's folder (a path with "..", an absolute path or a drive is refused), at most {@link #MAX_FILES} files and {@link #MAX_BYTES} bytes.</li>
  * <li>A mod the player turned off stays on disk and out of the overlay; the order is by name.</li>
  * <li>A start with a mod on plays a save of its own ({@link #saveFolder}), made from the player's at the first such start (GameActivity.modSave): what a mod does to a save
@@ -140,12 +141,13 @@ final class Mods {
             ModFit.Fit fit = null;
             if (game != null) {
                 programs = ModFit.programs(tmp);
+                game = ModFit.withRules(game);
                 ModFit.Place p = ModFit.place(tmp, game);
                 if (p == null) throw new IOException("none of its folders or files is one of this game's");
                 top = p.root;
                 under = p.in;
                 fit = ModFit.fit(p, game);
-                if (fit.replaced == 0) throw new IOException(fit.extra == 0 ? "it has no files for this game" : "none of its files replaces one of this game's (" + fit.extras.get(0) + ")");
+                if (fit.replaced == 0 && !fit.rules) throw new IOException(fit.extra == 0 ? "it has no files for this game" : "none of its files replaces one of this game's (" + fit.extras.get(0) + ")");
             } else for (int i = 0; i < 4; i++) {
                 File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
                 if (kids != null && kids.length == 1 && kids[0].isDirectory() && wrapper(kids[0].getName(), base)) top = kids[0]; else break;
@@ -154,7 +156,7 @@ final class Mods {
             for (int n = 2; new File(root, name).exists(); n++) name = base + " " + n;
             File dest = new File(root, name), at = under.isEmpty() ? dest : new File(dest, under);
             if (!under.isEmpty() && !at.getParentFile().mkdirs() || !top.renameTo(at)) throw new IOException("the mod cannot be placed");
-            int kept = fit == null ? files : fit.replaced + fit.extra;
+            int kept = fit == null ? files : fit.replaced + fit.extra + (fit.rules ? 1 : 0);
             return new Imported(dest, kept, files - kept, programs, fit);
         } finally {
             deleteTree(tmp);

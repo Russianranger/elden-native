@@ -127,7 +127,8 @@ final class ModsUi {
     /** What the import found: how much of the mod the game takes, and what of it cannot do here what it does elsewhere */
     private static void imported(MainActivity a, Mods.Imported r) {
         if (r.fit == null) { Toast.makeText(a, Tx.s(R.string.game_mods_imported, r.dir.getName(), r.files), Toast.LENGTH_LONG).show(); return; }
-        StringBuilder m = new StringBuilder(Tx.s(R.string.game_mods_done, r.fit.replaced));
+        StringBuilder m = new StringBuilder(r.fit.replaced > 0 ? Tx.s(R.string.game_mods_done, r.fit.replaced) : "");
+        if (r.fit.rules) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.game_mods_done_rules));
         if (r.fit.extra > 0) m.append("\n\n").append(Tx.s(R.string.game_mods_done_extra, r.fit.extra, r.fit.extras.get(0)));
         if (r.programs > 0) m.append("\n\n").append(Tx.s(R.string.game_mods_done_programs, r.programs));
         int media = EldenMods.media(r.dir);

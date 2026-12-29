@@ -126,7 +126,7 @@ typedef struct { unsigned files, ours, fresh, unlike, lines; char lost[400]; } r
 static void rf_mods_dir(const romfs_img *m, int64_t (*find)(const romfs_img *, const char *), const rf_io *io, const char *root, const char *rel, rf_mods_sum *s, int depth) {
     char dir[1024]; snprintf(dir, sizeof dir, "%s%s%s", root, *rel ? "/" : "", rel); DIR *d = opendir(dir); if (!d) return;
     for (struct dirent *e; (e = readdir(d)) && s->files < RF_MOD_FILES;) {
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.' || (!*rel && !strcmp(e->d_name, "rules.txt"))) continue;   // (rules.txt: the host's own, hle_rules.c)
         char r[700], full[1800]; struct stat st; snprintf(r, sizeof r, "%s%s%s", rel, *rel ? "/" : "", e->d_name); snprintf(full, sizeof full, "%s/%s", root, r);
         if (stat(full, &st)) continue;
         if (S_ISDIR(st.st_mode)) { if (depth < 24) rf_mods_dir(m, find, io, root, r, s, depth + 1); continue; }

@@ -164,6 +164,14 @@ int dm_guest_heap_read(uint64_t addr, void *out, size_t len) {
     pthread_mutex_unlock(&g_map_lock);
     return bad;
 }
+// One 32-bit word of the heap changed only while it still holds what the caller read, for a number the game itself counts down (hle_rules.c): 1 changed, 0 another value by now or not the heap
+int dm_guest_heap_swap32(uint64_t addr, uint32_t was, uint32_t now) {
+    pthread_mutex_lock(&g_map_lock);
+    int ok = !(addr & 3) && dm_guest_heap_readable(addr, 4);
+    if (ok) { dm_guest_write_prepare((void *)(uintptr_t)addr, 4); ok = atomic_compare_exchange_strong((_Atomic uint32_t *)(uintptr_t)addr, &was, now); }
+    pthread_mutex_unlock(&g_map_lock);
+    return ok;
+}
 static int map_find(uint64_t a, uint64_t n) {       // returns a 1-based index, 0 = no overlap; caller holds g_map_lock
     for (int i = 0; i < g_nmap; i++) if (a < g_map[i].base + g_map[i].size && g_map[i].base < a + n) return i + 1;
     return 0;

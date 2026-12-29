@@ -1,7 +1,11 @@
 package dev.nxnative.android;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,8 +30,35 @@ final class ModFit {
     /** The game's files (GameTree): the names in a folder of its RomFS ("" is the top) and whether each is a folder; null when there is no such folder */
     interface Tree { Map<String, Boolean> list(String folder) throws IOException; }
 
+    /** A mod's own rules for the game's values (dm/host/rules.h): a text at the mod's top that the host reads. Only a file that starts as one is, so another mod's notes of that name are not */
+    static final String RULES = "rules.txt";
+
+    static boolean rules(File f) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            for (String l; (l = r.readLine()) != null; ) {
+                l = l.replace("\uFEFF", "").replaceFirst("#.*", "").trim();
+                if (!l.isEmpty()) return l.matches("rules +1");
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        return false;
+    }
+
+    /** The game's files with a mod's rules among them: with rules in it, a mod need not replace any file */
+    static Tree withRules(Tree game) {
+        return folder -> {
+            Map<String, Boolean> names = game.list(folder);
+            if (names == null || !folder.isEmpty()) return names;
+            names = new HashMap<>(names);
+            names.put(RULES, false);
+            return names;
+        };
+    }
+
     /** What a mod's files are to the game */
     static final class Fit {
+        boolean rules;                                  // it has rules for the game's values
         int replaced, extra;                            // files in place of one of the game's; files the game has none for
         final List<String> extras = new ArrayList<>();  // the first of those
     }
@@ -90,7 +121,7 @@ final class ModFit {
             List<File> next = new ArrayList<>();
             for (File k : kids(d)) {
                 String own = known.get(k.getName().toLowerCase(Locale.ROOT));
-                if (own != null && names.get(own) == k.isDirectory()) n++;
+                if (own != null && names.get(own) == k.isDirectory() && (!own.equals(RULES) || rules(k))) n++;
                 else if (k.isDirectory() && at < DEPTH) next.add(k);
             }
             if (n > most) { most = n; best = d; same = null; }
@@ -128,6 +159,7 @@ final class ModFit {
             }
             String at = path.isEmpty() ? n : path + "/" + n;
             if (folder) { fit(k, at, ours ? game : none(), f); continue; }
+            if (ours && at.equals(RULES)) { if (rules(k)) f.rules = true; else k.delete(); continue; }
             if (ours) { f.replaced++; continue; }
             if (program(n) || note(n)) { k.delete(); continue; }
             f.extra++;

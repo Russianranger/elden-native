@@ -1535,7 +1535,7 @@
     <string name="game_mods_none">None</string>
     <string name="game_mods_on_of">%1$d of %2$d on</string>
     <string name="game_mods_on">On</string>
-    <string name="game_mods_note">Replacement files laid over the game\'s data at the next start, as a text or texture mod or a translation. The game\'s dump is not changed. A mod that replaces shader files is not supported yet.</string>
+    <string name="game_mods_note">Replacement files laid over the game\'s data at the next start, as a text or texture mod or a translation, or a rules.txt that changes the game\'s own values. The game\'s dump is not changed. A mod that replaces shader files is not supported yet.</string>
     <string name="game_mods_title">Mods · %1$s</string>
     <string name="game_mods_import">Import mod (.zip)…</string>
     <string name="game_mods_files">%1$d files</string>
@@ -1556,6 +1556,7 @@
     <string name="game_mods_save_failed">The copy of your save for the mods could not be made: %1$s. Turn the mods off to play your own save.</string>
     <string name="game_mods_done_title">%1$s added</string>
     <string name="game_mods_done">Files of the game it replaces: %1$d. It is used from the next start.</string>
+    <string name="game_mods_done_rules">It changes values of the game itself (rules.txt), in memory only and from the next start on.</string>
     <string name="game_mods_done_extra">Files the game does not have: %1$d (%2$s). They only matter if another file of the mod asks for them.</string>
     <string name="game_mods_done_programs">Left out, for Windows only: %1$d (.dll, .exe). What they do in the PC version of the mod is missing here.</string>
     <string name="game_mods_done_media">Models, textures, effects or sounds: %1$d. If they were made for the PC, they may not show or may stop the game.</string>

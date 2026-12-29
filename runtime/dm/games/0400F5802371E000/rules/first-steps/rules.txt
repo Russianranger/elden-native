@@ -1,0 +1,109 @@
+rules 1
+name = First steps
+# The first test of our own overhaul (docs/reference/rules.md): FP that comes back by itself, and a spell that raises skeletons which stay and fight.
+# Everything needed for it is with the first merchant, Kale at the Church of Elleh, and needs no stats. Our own numbers throughout; the game's own values are in no line.
+
+# What the game has, for the log. Asked before anything below changes
+show tables
+
+[player]
+fp_regen = 1                    # percent of the whole FP bar a second: 100 s from empty to full
+fp_regen_wait = 1.5             # and a short pause after each spell
+
+# ---- The spell: Tibia's Summons calls a spirit ash's skeletons instead of three phantoms that strike once ----
+[Magic 5030]
+show
+show pointers
+mp = 15
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+refCategory1 = 2                # 0 an attack, 1 a projectile, 2 an effect on the caster
+refId1 = 212000                 # the effect the Skeletal Militiaman Ashes use when they are rung for
+refId2 = -1                     # and none of the spell's own phantoms
+refId3 = -1
+refId4 = -1
+refId5 = -1
+refId6 = -1
+refId7 = -1
+refId8 = -1
+refId9 = -1
+refId10 = -1
+
+# ---- Spirits wherever there is a summoning stone within reach of the map that is loaded, and again after they fell ----
+[BuddyStoneParam *]
+show
+activateRange = 65535
+eliminateTargetEntityId = 0
+summonedEventFlagId = 0
+overwriteActivateRegionEntityId = 0
+warnRegionEntityId = 0
+
+# ---- Kale's stock: the spell, a staff and the ashes themselves (to tell the spell from the summoning when one of them does not work) ----
+[ShopLineupParam 100507]        # was: throwing daggers
+show
+equipId = 5030
+equipType = 3
+value = 100
+mtrlId = -1
+eventFlag_forStock = 0
+eventFlag_forRelease = 0
+sellQuantity = -1
+setNum = 1
+[ShopLineupParam 100510]        # was: a torch
+show
+equipId = 33000000              # Glintstone Staff
+equipType = 0
+value = 100
+mtrlId = -1
+eventFlag_forStock = 0
+eventFlag_forRelease = 0
+sellQuantity = -1
+setNum = 1
+[ShopLineupParam 100511]        # was: a large leather shield
+show
+equipId = 212000                # Skeletal Militiaman Ashes
+equipType = 3
+value = 100
+mtrlId = -1
+eventFlag_forStock = 0
+eventFlag_forRelease = 0
+sellQuantity = 1
+setNum = 1
+[EquipParamWeapon 33000000]
+show
+properStrength = 0
+properAgility = 0
+properMagic = 0
+properFaith = 0
+properLuck = 0
+
+# ---- For the next steps: what is there to build on ----
+[SpEffectParam 212000]          # the ashes' effect
+show
+[SpEffectParam 20380000]        # Blessed Blue Dew Talisman: the game's own slow FP
+show
+[SpEffectParam 503350]          # Bewitching Branch: an enemy that changes sides
+show
+[SpEffectParam *]
+show pointers
+show stateInfo = 373            # a summoning stone is in range
+show stateInfo = 318            # looks for a corpse nearby
+show stateInfo = 297            # a corpse that fades away
+show stateInfo = 132            # charmed
+show stateInfo = 199            # something happens when an enemy falls
+show stateInfo = 475            # ... when a spirit of ours falls
+[BuddyParam 21200000]           # the two skeletons
+show
+[BuddyParam 21200001]
+show
+[BuddyParam 21300000]           # Skeletal Bandit
+show
+[BuddyParam 21500000]           # Putrid Corpse, one of four
+show
+[GameSystemCommonParam 0]
+show
+[NpcParam 35100000]             # an ordinary skeleton with sword and shield
+show
+[NpcParam 50700000]             # Death Knight
+show

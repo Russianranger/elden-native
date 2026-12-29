@@ -25,7 +25,12 @@ public final class ModsJvmTest {
     private static byte[] zip(String... entries) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         try (ZipOutputStream z = new ZipOutputStream(b)) {
-            for (String e : entries) { z.putNextEntry(new ZipEntry(e)); if (!e.endsWith("/")) z.write(e.getBytes(StandardCharsets.UTF_8)); z.closeEntry(); }
+            for (String e : entries) {   // a file holds its own path, or what follows a tab
+                String[] f = e.split("\t", 2);
+                z.putNextEntry(new ZipEntry(f[0]));
+                if (!e.endsWith("/")) z.write(f[f.length - 1].getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
         }
         return b.toByteArray();
     }
@@ -70,6 +75,13 @@ public final class ModsJvmTest {
         check(refused(er, root, "A/regulation.bin", "B/regulation.bin").contains("more than one version of the mod (A, B)"), "two versions of a mod");
         check(refused(er, root, "scripts/x.lua", "readme.txt").contains("none of its folders or files"), "nothing of this game");
         check(refused(er, root, "chr/c1.chrbnd.dcx").contains("none of its files replaces one of this game's (chr/c1.chrbnd.dcx)"), "only files the game does not have");
+        r = Mods.importZip(new ByteArrayInputStream(zip("Necromancer/rules.txt\t\uFEFF# ours\r\n\r\nrules 1\r\n[Magic 5030]\r\nmp = 3\r\n", "Necromancer/readme.txt")), root, "Necromancer.zip", er);
+        check(r.fit.rules && r.fit.replaced == 0 && r.files == 1 && r.left == 1 && new File(r.dir, "rules.txt").isFile() && Mods.countFiles(r.dir) == 1, "rules alone are a mod");
+        r = Mods.importZip(new ByteArrayInputStream(zip("mod/regulation.bin", "mod/RULES.txt\trules 1", "mod/chr/rules.txt\trules 1")), root, "Both.zip", er);
+        check(r.fit.rules && r.fit.replaced == 1 && new File(r.dir, "rules.txt").isFile() && !new File(r.dir, "chr").exists(), "rules beside files, at the top only");
+        r = Mods.importZip(new ByteArrayInputStream(zip("regulation.bin", "rules.txt\tBe nice to others")), root, "Notes.zip", er);
+        check(!r.fit.rules && r.fit.replaced == 1 && !new File(r.dir, "rules.txt").exists(), "another file of that name is a note");
+        check(refused(er, root, "rules.txt\trules 10").contains("none of its folders or files"), "rules of a form not known here");
         String rar = "";
         try { Mods.importZip(new ByteArrayInputStream("Rar!....".getBytes(StandardCharsets.UTF_8)), root, "x.rar", er); } catch (IOException e) { rar = e.getMessage(); }
         check(rar.contains("not a .zip"), "another archive: " + rar);

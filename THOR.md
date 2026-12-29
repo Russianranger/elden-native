@@ -1,8 +1,25 @@
 # Testing on an AYN Thor
 
-What 0.30.2 fixed has been confirmed by a run on an AYN Thor. What 0.30.3 adds has been checked on a PC only: it compiles, its logic passes unit tests and simulations, and the frame wait and the mod files were run through the app's own code in an emulator. These notes say how to tell whether each part works on the device.
+What 0.30.2 fixed has been confirmed by a run on an AYN Thor. What 0.30.3 and 0.30.4 add has been checked on a PC only: it compiles, its logic passes unit tests and simulations, and the frame wait and the mod files were run through the app's own code in an emulator. These notes say how to tell whether each part works on the device.
 
 Compare one change at a time: the same spot, camera still, native frames (frame generation off), a minute each, in the order off, on, on, off, so that a warming device does not favour one side. The logs are in `Android/data/dev.eldennative.android.thor/files/logs`.
+
+## The first test of our own overhaul (0.30.4, branch `overhaul`)
+
+The aim is an overhaul of our own: FP that comes back over time, a necromancer whose undead stay and fight, and what we add after that. None of it comes from another mod. 0.30.4 is 0.30.3 with the part that makes it possible, a mod that is one small text file of rules ([rules.md](runtime/docs/reference/rules.md)). **Nothing of it has run on a device yet.** It has been run beside a made-up game in an emulated process.
+
+**Performance → Game → Mods → Import mod** takes the `.zip` with the rules. It holds [first-steps](runtime/dm/games/0400F5802371E000/rules/first-steps/rules.txt):
+
+| Try | What should happen | What the log says |
+| --- | --- | --- |
+| Spend some FP and wait | 1.5 seconds later the bar fills by 1 % of itself a second | `rules: the player ... FP 60 of 78`, `rules: FP comes back` |
+| Kale at the Church of Elleh sells Tibia's Summons, a Glintstone Staff and the Skeletal Militiaman Ashes for 100 runes each, in the places of the throwing daggers, the torch and the leather shield | The spell needs no stats and costs 15 FP | `rules: First steps: ... values changed` |
+| Cast the spell | Two skeletons that stay and fight, also away from a summoning stone. Cast it again to send them away | |
+| Use the ashes the same way | The same two, by the game's own way. If the ashes work and the spell does not, the spell is what needs another try | |
+
+- With the mod on, the game uses the mods' own save (a copy of yours). Your save is not touched, and without the mod the game is as it was.
+- Known limits: one group at a time, and the skeletons go when the summoning stone they belong to is unloaded, which happens on long rides. Both are rules in the game's code, not in its tables.
+- `rules: N rule tables in the game's memory` is the line everything depends on. If it is missing or says 0, nothing else can work, and the log is what is needed to find out why.
 
 ## What is new in 0.30.3
 

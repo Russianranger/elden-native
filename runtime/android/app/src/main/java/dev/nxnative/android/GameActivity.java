@@ -954,6 +954,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 sceneNote = SceneRes.note(scenes, sceneName, ov);
             }
             if (sceneProf != null && sceneProf.mods) env.add("DM_ROMFS_FACTS=1");   // what the game's files are, and the mods' beside them, for the log (romfs_facts.h)
+            if (sceneProf != null && sceneProf.mods) env.add("DM_RULES=1");   // a mod's rules.txt, applied to the game's own tables in its memory (hle_rules.c)
             Mods.addTo(env, ModsUi.overlay(this, id));   // the player's mods (Game settings › Mods), after the Resolution choice's overlay; a DM_ROMFS_OVERLAY line of the user's comes later and wins
             String resNote = resPresets.isEmpty() ? null   // the choice in force, for the log: which preset (or Advanced), and the window and scene it gave
                     : "[nxlaunch] resolution " + Prefs.resolutionChoice(this, id) + (Prefs.resPreset(this, id).isEmpty() ? " (nothing chosen: the earlier settings' match or the default)" : "")
