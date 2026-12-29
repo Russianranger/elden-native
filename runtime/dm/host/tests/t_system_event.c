@@ -48,6 +48,8 @@ int g_nmod;
 uint64_t g_t0_ns;
 __thread _Atomic int dm_host_work;
 pthread_key_t g_key18;
+int dm_clock_sleep;   // hle_thread.c dm_clock_poll: no guest code reads the system counter here
+void guest_clock_read_wait(void) {}
 void dm_audren_dump(void) {}   // hle_thread.c declares it weak; Apple's linker needs a definition
 void crash_thread_init(void) {}
 void guest_thread_init(void) {}

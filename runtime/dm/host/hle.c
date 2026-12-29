@@ -109,6 +109,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr);   // hle_svc
 
 // The suspend gate is hle_os.c's (dm_guest_suspend); units linked without it (host unit tests) take this one, which never suspends
 __attribute__((weak)) void dm_guest_suspend_wait(void) {}
+// A read of the clock by a loop that waits on it (hle_thread.c, tickwait.h): may sleep before the read is answered
+int dm_clock_sleep = -1;   // DM_CLOCK_SLEEP, else the profile's clock_sleep; -1: not looked at yet
+__attribute__((weak)) void dm_clock_poll(uint64_t gate, uint64_t *regs, uint64_t pc) { (void)gate; (void)regs; (void)pc; dm_clock_sleep = 0; }
 
 uint64_t gate_dispatch(uint64_t ret_addr, uint64_t *regs) {
     for (unsigned i = gate_h(ret_addr);; i = (i + 1) & ((1u << GATE_BITS) - 1)) {
@@ -116,6 +119,7 @@ uint64_t gate_dispatch(uint64_t ret_addr, uint64_t *regs) {
         if (g->ret == ret_addr) switch (g->kind) {
             case G_CNTPCT: case G_CNTVCT: {
                 guest_clock_read_wait();
+                if (dm_clock_sleep) dm_clock_poll(ret_addr, regs, g->orig);
                 uint64_t t = guest_ticks();    // the system counter (19.2 / 31.25 MHz); original instruction mrs xN, cntpct_el0, arg = N
                 regs[g->arg] = t;
                 return t;

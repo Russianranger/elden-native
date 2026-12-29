@@ -837,8 +837,16 @@ static void half_tick(void) {
     } else if (!(cur & m)) g_half.ours = 0;   // the game cleared it itself
 }
 
+// How the game's own limiter was waited out (hle_thread.c dm_clock_poll), after 5 and 15 seconds at 60 fps and then every 1,800 presents
+__attribute__((weak)) int dm_clock_poll_report(char *out, size_t n) { (void)out; (void)n; return 0; }
+static void clock_wait_log(void) {
+    static unsigned n; char b[400]; n++;
+    if ((n == 300 || n == 900 || n % 1800 == 0) && dm_clock_poll_report(b, sizeof b)) LOG("frame wait: up to present %u, %s", n, b);
+}
+
 void dm_fps_lock_tick(void) {
     fps_limit_wait();
+    clock_wait_log();
     atomic_fetch_add_explicit(&g_presents, 1, memory_order_relaxed);   // sead_rate's frame count
     dynamic_resolution_tick();   // separate from the FPS cap
     half_tick();   // before the rows: its module may not be main, and it needs none of them

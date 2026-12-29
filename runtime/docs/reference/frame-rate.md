@@ -178,6 +178,15 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** [DARK SOULS: REMASTERED](../../dm/games/01004AB00A260000/README.md) (30 on the Switch, 60 now).
 - **Check:** before changing the constant, check how the game steps time, and not by eye: a 0.8 s walk that looked the same at 30 and 60 fps on the Mac was taken for a time-based game, and on the iPhone everything ran twice as fast. Probing every site that loads such a constant (`DM_PROBE`, 16 per run) tells per-frame steps from one-off conversions, but which of them sets the game's speed only shows by timing the game.
 
+### A frame limiter that reads the system counter over and over keeps a core at full clock
+
+- **Symptom:** the fastest core stays at its highest clock although frames end well before their time (147 of 165 samples of an AYN Thor's log): heat and battery for nothing. The frame rate is right.
+- **Cause:** the game's own code. Elden Ring's `CSFlipper::Flip` (`main+0x19d1aa0`, Tarnished Edition 1.0.1) calls `nn::os::GetSystemTick` until a thirtieth of a second has passed since the frame before. There is no SVC in the loop: `GetSystemTick` is one `mrs cntpct_el0`, which the rewriter sends through a gate, so neither the yields' back-off nor the spin gates see it. On the console nothing else wants that core.
+- **Fix:** profile key `clock_sleep` (`hle_thread.c` `dm_clock_poll`, `tickwait.h`). Reads of the counter from one place, less than 10 µs apart, are a wait. After eight waits that ended a steady time after the wait before, the thread sleeps until 1.5 ms before the end it expects and the game's loop polls the rest, so the game decides when the frame ends, as before. A sleep that ends late widens that margin (up to 5 ms, narrowing again slowly), and a wait whose end is not known is polled as it was. `DM_CLOCK_SLEEP=0` turns it off.
+- **Found on:** Elden Ring Tarnished Edition (`0400F5802371E000`), an AYN Thor's log; [PR #14 and #18](https://github.com/0xm3trix/elden-native/pull/14) by s7oth describe the wait.
+- **Check:** `t_android_tickwait` (made-up games: steady frames, overruns, slow wake-ups, a limit changed while it runs, code that reads the clock for something else). The gate, the thread layer and a limiter of the same shape in an ARM64 program under qemu: 100 % of a core before, 32 % after, 20.108 ms a frame both times, no frame more than 0.05 ms late. The log's `frame wait:` lines say what was slept.
+- **Not checked:** a run on the Thor; whether a core that is no longer busy all the time is slower to reach its clock when a heavy frame comes.
+
 ### A frame-end wait polled in 2 ms sleeps
 
 - **Symptom:** 55 fps with every frame 18.2 ms, the main thread asleep most of the time; every 11th frame stays on screen two vsyncs.

@@ -38,6 +38,7 @@ DM_CHEATS_ANY_BUILD	developer	Packing			text			both
 DM_CHEATS_DEBUG	developer	Diagnostics			text			both							
 DM_CHEATS_ON	developer	Packing			text			both							
 DM_CHEATS_WINDOW	internal	Packing			text			both						Mac or iOS only	
+DM_CLOCK_SLEEP	advanced	Performance	Rest during frame waits	the frame rate dips more often than before the update (Off lets the game wait at full clock again)	toggle	Off=0;On=1	On: less heat, longer battery	game			clock_sleep	0400F5802371E000			
 DM_CODEC_STATS	developer	Diagnostics			text			both							
 DM_CODEC_THREAD	developer	Performance			text			both							
 DM_COOP	developer	Game			text			both							

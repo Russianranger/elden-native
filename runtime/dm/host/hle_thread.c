@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdatomic.h>
+#include "tickwait.h"
 
 #define R_TIMEOUT     0xEA01u   // Kernel module 1, description 117
 #define R_CANCELLED   0xEC01u   // 118
@@ -72,6 +73,7 @@ typedef struct thr {
     uint64_t nyield, nyield_seen, nbackoff, nbackoff_seen;   // Yields (SleepThread 0/-1/-2) and those the back-off turned into short sleeps, with both counts at the last power report (dm_yield_top)
     uint64_t nspin, nspin_seen, spin_site; const char *spin_mod;   // Spin wait passes (dm_spin_wait; those that yield count in nyield too) and where the last one was
     uint64_t srun_svc, srun_t0, spin_ret;     // Current spin wait: nsvc at its passes, when it began, when the last pass returned
+    tickwait tick;                            // Reads of the clock, and the frame limiter that polls it (dm_clock_poll)
     uint64_t cpu_seen_us;                     // CPU time (µs) at the last power report (dm_thread_cpu)
     uint64_t yrun_svc, yrun_t0, yrun_sig, yrun_sig2, poll_ret;   // Current run of yields: nsvc of the last yield, when the run began, and the caller's x19–x28 at the last two yields (a run lasts while no other SVC comes between two yields and those registers match one of the last two, thr_yield); when the last yield or short timed-out wait returned (poll_wait_begin)
     plat_thread_t mport;       // Host thread (to get CPU time, to stop it for a dump)
@@ -902,6 +904,62 @@ void dm_spin_wait(uint64_t gate, uint64_t site) {
     if (site != me->spin_site || !me->spin_mod) { const module_t *m = module_of((void *)gate); me->spin_mod = m ? m->name : "?"; me->spin_site = site; }
     if (on && now - me->srun_t0 >= poll_ns) { me->nyield++; yield_for(me, now - me->srun_t0); }
     me->spin_ret = now_ns();
+}
+// Frame limiters that poll the clock (tickwait.h). Called for every read of the system counter by guest code (hle.c gate_dispatch), before it is answered: when the read
+// belongs to a wait whose end is known from the ones before it, the thread sleeps here until a margin before that end, and the game's loop polls the rest. A profile turns it on
+// (clock_sleep); DM_CLOCK_SLEEP=0 / 1 overrides it. The clock is the guest's, which stops while the app is in the background; the replay tool's stepped clock (DM_DETCLOCK)
+// passes no time in a sleep, so nothing is slept through there.
+// regs: the gate's frame (entry.S), whose +792 is the gate block's sp, where the block pushed the guest's x29 and x30
+extern int dm_clock_sleep;   // hle.c: -1 until the first read
+static void sleep_precise(uint64_t dl);
+// Who reads the clock: the return address of the SDK's GetSystemTick, one frame further up if x30 still points into the SDK (its inner functions keep a frame record)
+static uint64_t clock_reader(const uint64_t *regs) {
+    static uint64_t lo, hi;   // the SDK's code
+    if (!hi) { hi = 1; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) { lo = (uint64_t)(uintptr_t)g_mod[i].base; hi = lo + g_mod[i].text_end; } }
+    const uint64_t *blk = (const uint64_t *)(uintptr_t)regs[99]; uint64_t fp = blk[0], lr = blk[1];
+    if (lr >= lo && lr < hi && !(fp & 15) && fp > (uint64_t)(uintptr_t)blk && fp - (uint64_t)(uintptr_t)blk < 0x100000) lr = ((const uint64_t *)(uintptr_t)fp)[1];
+    return lr;
+}
+void dm_clock_poll(uint64_t gate, uint64_t *regs, uint64_t pc) {
+    if (dm_clock_sleep < 0) {
+        const char *e = getenv("DM_CLOCK_SLEEP"); int on = (e && *e ? atoi(e) != 0 : DM_GAME_CLOCK_SLEEP) && !dm_detclock_enabled();
+        if (on != DM_GAME_CLOCK_SLEEP) LOG("DM_CLOCK_SLEEP=%s: frame waits that poll the clock are %s", e && *e ? e : "?", on ? "slept through" : "left to keep a core busy, as the game has them");
+        dm_clock_sleep = on;
+        if (!on) return;
+    }
+    thr_t *me = pthread_getspecific(g_keythr);
+    if (!me) return;
+    uint64_t lr = clock_reader(regs), now = guest_ns(), until = tkw_read(&me->tick, lr ^ gate << 24, lr, me->nsvc, now);
+    if (!until) return;
+    thr_svc_enter(regs, pc);   // as in an SVC: a thread paused here has its context
+    me->nbackoff++; me->sleeping = 1;
+#if PLAT_ANDROID
+    plat_wait_until(plat_abs_time() + (until - now));
+#else
+    sleep_precise(now_ns() + (until - now));
+#endif
+    me->sleeping = 0;
+    dm_guest_suspend_wait(); thr_svc_leave();
+    guest_clock_read_wait();   // the app left meanwhile
+    tkw_woke(&me->tick, until, guest_ns());
+}
+// What came of it since the last call, for the log (hle_fpslock.c, at presents): the thread and the place with the most such waits. 0 = none. The counts are the thread's own,
+// read and cleared here without a lock: a wait may be missing from a line
+int dm_clock_poll_report(char *out, size_t n) {
+    if (dm_clock_sleep <= 0) return 0;
+    thr_t *t = NULL; tickwait_site *b = NULL; char nb[32];
+    pthread_mutex_lock(&G);
+    for (thr_t *x = g_all; x; x = x->all) { tickwait_site *s = tkw_busiest(&x->tick); if (s && (!b || s->waits > b->waits)) { t = x; b = s; } }
+    if (b) {
+        const module_t *m = module_of((void *)(uintptr_t)b->lr); double k = b->waits;
+        snprintf(out, n, "%#x '%s' at %s+%#llx: %u waits of %.1f ms, %.1f ms of each slept (%u sleeps); woken %.2f ms late at most, %u ended late, %u misjudged; period %.3f ms, its last %.1f ms polled",
+                 t->handle, thr_name(t, nb, sizeof nb), m ? m->name : "?", (unsigned long long)(b->lr - (m ? (uint64_t)(uintptr_t)m->base : 0)), b->waits, b->wait_ns / 1e6 / k,
+                 b->slept_ns / 1e6 / k, b->sleeps, t->tick.late_max / 1e6, b->over, b->wrong, b->period / 1e6, t->tick.margin / 1e6);
+        for (int i = 0; i < TKW_SITES; i++) { tickwait_site *s = &t->tick.s[i]; s->waits = s->sleeps = s->over = s->wrong = 0; s->wait_ns = s->slept_ns = 0; }
+        t->tick.late_max = 0;
+    }
+    pthread_mutex_unlock(&G);
+    return b != NULL;
 }
 // Short timed waits as polls. A wait with a timeout under 20 µs (a condition variable, WaitSynchronization or WaitForAddress) that times out is a poll, as a SleepThread that short is
 // (case 0x0B): Hyrule Warriors: Definitive Edition (KTGL, SDK 3.5.1) waits out its frames in two such loops, its main thread with TimedWaitEvent(30 ns) and SleepThread(1 µs) in turn

@@ -1,5 +1,6 @@
-"""This fork's additions for the AYN Thor: Console mode (EldenHandheld.java), the 120 Hz request for a 40 fps limit (EvenPace.java) and their wiring to the game's start.
-The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_er_view.c, t_android_er_tess.c). The JVM part is skipped without a JDK."""
+"""This fork's additions for the AYN Thor: Console mode (EldenHandheld.java), the 120 Hz request (EvenPace.java), the frame wait and their wiring to the game's
+start. The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_tickwait.c, t_android_er_view.c, t_android_er_tess.c). The JVM
+part is skipped without a JDK."""
 import re
 import shutil
 import subprocess
@@ -37,6 +38,15 @@ class Wiring(unittest.TestCase):
         self.assertIn('(vka_er_handheld() && (!limit || limit == 60))', p)
         self.assertIn('if (f == 2 && !strcmp(DM_GAME_ID, "0400F5802371E000") && dm_opmode() == 0) {', read(REPO / 'dm/gfx/nvn/hle_nvn.c'))   # the DLSS input range
         self.assertNotIn('gpu_timestamps', read(REPO / 'dm/games/0400F5802371E000/game.tsv'))   # the resolution controller reads what the original app gives it
+
+    def test_the_frame_wait_is_slept_through(self):
+        # tickwait.h, asked only where a profile says the game's own limiter polls the clock: every other game's reads cost what they did
+        h, t, g = read(REPO / 'dm/host/hle.c'), read(REPO / 'dm/host/hle_thread.c'), read(REPO / 'dm/games/0400F5802371E000/game.tsv')
+        self.assertIn('if (dm_clock_sleep) dm_clock_poll(ret_addr, regs, g->orig);', h)
+        self.assertIn('int on = (e && *e ? atoi(e) != 0 : DM_GAME_CLOCK_SLEEP) && !dm_detclock_enabled();', t)
+        self.assertIn('\nclock_sleep\ton\n', g)
+        others = [x.parent.name for x in (REPO / 'dm/games').glob('*/game.tsv') if x.parent.name != '0400F5802371E000' and re.search(r'^(clock_sleep|present_beat)\t', read(x), re.M)]
+        self.assertEqual(others, [])
 
     def test_a_frame_is_the_submissions_own(self):
         # The game's frame number moves on while the replay is inside the frame: by it, a frame's last timestamp counted as the next frame's first (0.30.1: the scene changed size)

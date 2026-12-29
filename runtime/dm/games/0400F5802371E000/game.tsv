@@ -21,6 +21,8 @@ mem_used	0x5600000
 # Use the host's adjustable presentation limiter without changing resolution or game code.
 fps_limit	60
 fps_limit_present	1
+# The game's own 30 fps limiter (CSFlipper::Flip) reads the system counter over and over until a thirtieth of a second has passed: slept through instead of keeping a core busy.
+clock_sleep	on
 # Built-in Atmosphère gameplay cheat suite (God Mode, Infinite HP/FP/Stamina, Flasks, Runes, One-Hit Kill).
 cheats	cheats/AE47A0F46AFA8322.txt
 # Phones and handhelds of 12 GB or less: pools of 256 MiB or more take memory only where they are used (pool 1 is 896 MiB), and the texture cache never outgrows
