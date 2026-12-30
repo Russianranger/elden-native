@@ -211,16 +211,15 @@ def show(d: dict[str, Any], spell: dict[int, str]) -> list[str]:
 
 
 def work(looks: list[dict[str, Any]], many: int = 14) -> list[str]:
-    """Where the main thread's time went: milliseconds of a frame for each function, and with two such looks, the functions that take more in the second one."""
+    """Where the main thread's time went: milliseconds of a frame for each function, and with more than one such look, the functions that take more than in the one before."""
     o: list[str] = []
     for w in looks:
         o += ['', f"The main thread, {w['when']}: {w['ms']:.1f} ms a frame ({w['ran']:.1f} of {w['took']:.1f} s on a core, {w['looks']} looks)"]
         for by, name in ((0, 'in the function itself'), (1, 'with what it calls')):
             o.append(f'  {name}: ' + ', '.join(f"{f} {v[by] * w['ms'] / 100:.2f}" for f, v in sorted(w['fn'].items(), key=lambda x: -x[1][by])[:many]))
-    if len(looks) == 2:
-        a, b = looks
+    for a, b in zip(looks, looks[1:]):
         more = {f: v[1] * b['ms'] / 100 - a['fn'].get(f, (0, 0))[1] * a['ms'] / 100 for f, v in b['fn'].items()}
-        o += ['', f"More of it, {b['when']} than {a['when']}: {b['ms'] - a['ms']:+.1f} ms a frame", '  with what it calls: ' + ', '.join(f'{f} {v:+.2f}' for f, v in sorted(more.items(), key=lambda x: -x[1])[:many])]
+        o += ['', f"{b['when']}, beside {a['when']}: {b['ms'] - a['ms']:+.1f} ms a frame", '  with what it calls: ' + ', '.join(f'{f} {v:+.2f}' for f, v in sorted(more.items(), key=lambda x: -x[1])[:many])]
     return o
 
 

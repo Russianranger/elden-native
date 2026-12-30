@@ -51,7 +51,7 @@ Prepared while the first test is still to come, and to be changed by what that o
 
 - Kale sells a Glintstone Staff for 400 runes, for those who do not begin with one.
 - **For testing** there is a second mod, [necromancer-stock](runtime/dm/games/0400F5802371E000/rules/necromancer-stock/rules.txt) (`Everything-at-Kale.zip`), beside the first: Kale has everything for nothing, and nothing makes demands.
-- **The log says where the main thread's time goes**, once without the undead and once with eight or more of them out: 20 seconds each. This is to show what a crowd costs, and what else could be made cheaper. `python3 runtime/dm/tools/rules_digest.py LOG` sums up such a log.
+- **The log says where the main thread's time goes**, 20 seconds each: without the undead, with eight or more of them out, and then once more with the corpses of the Horde at half pace. The game has such a pace for characters that are far away; near by, they move in coarser steps. This is to show what a crowd costs, what half pace saves, and what else could be made cheaper. `python3 runtime/dm/tools/rules_digest.py LOG` sums up such a log.
 
 ### The necromancer, first test (0.31.0)
 

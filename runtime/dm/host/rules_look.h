@@ -21,9 +21,11 @@ void rs_tables(const ru_mem *w, ru_inst *x, int nx);                // the rules
 void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]);   // t: seconds since the start; world: the object with every character; player: its own, 0: there is none now; hp: now and at most
 
 int  rs_out(void);                                                  // how many of them are out
+int  rs_slow(void);                                                 // and how many of these the game works on less often, for a line of the file ("every")
 
 // Where the main thread's time goes (hle_rules_work.c)
 void rw_open(const ru_set *sets, int nsets);
+int  rw_waits(void);                                                // whether it is still to look at a crowd as the game has it: until then nothing is done to make one cheaper
 void rw_step(double t, double there, int out);                      // t: seconds since the start; there: for how many the player has been in the world, less than 0: is not; out: rs_out
 
 // Texts of a rules file (hle_rules_texts.c)

@@ -258,7 +258,7 @@ static void tables_step(double t, double t0, int bare, int hurry) {
 // each the value now and the most it can be, 32 bits both. The object after the first step is the player's character. form: where the rest is (summons.h)
 static const struct { const char *build; uint64_t at; uint32_t step[3], hp, fp; sm_form form; } k_player[] = {
     {"ae47a0f46afa8322153bc8541855a908", 0x4623660, {0x1eb90, 0x190, 0}, 0x160, 0x170,   // ELDEN RING Tarnished Edition 1.0.1: as its built-in cheats have them (dm/games/0400F5802371E000/cheats)
-     {.player = 0x1eb90, .caller = 0x1ebc0, .handle = 8, .row = 0x60, .team = 0x6c, .effects = 0x178, .hit_by = 0x180, .parts = 0x190, .hp = 0x160, .mover = 0x68, .spot = 0x70}},
+     {.player = 0x1eb90, .caller = 0x1ebc0, .handle = 8, .row = 0x60, .team = 0x6c, .effects = 0x178, .hit_by = 0x180, .parts = 0x190, .hp = 0x160, .mover = 0x68, .spot = 0x70, .step = 0xb0, .every = 0xb4, .forced = 0x1c4}},
 };
 static int player(int row, uint64_t main_base, int32_t hp[2], int32_t fp[2], uint64_t *fp_at, uint64_t who[2]) {   // 1: a living character's numbers. who: the object with every character, the player's
     uint64_t p = 0; who[0] = who[1] = 0; hp[0] = hp[1] = 0; if (plat_mem_read(main_base + k_player[row].at, &p, 8)) return 0;

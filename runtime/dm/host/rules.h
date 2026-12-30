@@ -20,6 +20,7 @@
 //   share 7250 = 25              while it is there: this percent of the HP the player loses is lost by them as well, each its part
 //   most = 20                    no more of them than this at a time
 //   level = intelligence + faith : 24 104   how strong they come, by these attributes of the character together (or "level", its own): the game has eleven steps for them, the first up to 24, the last from 104
+//   every 136610000 = 2 : 8      the game works on those with this NpcParam row only every second frame (2 to 30) while eight or more are out: less for the processor, and they move in coarser steps
 //   show                         what the game keeps about them, for the log
 // Asking the log, which changes nothing:
 //   show tables                  before the first [ ], as the next four: every rule table the game has
@@ -61,13 +62,14 @@ typedef struct { uint8_t what, n; uint16_t line, bytes; uint64_t v[RU_CHAIN]; } 
 typedef struct { char name[48]; int8_t level[RU_LEVELS]; int nsw; struct { char name[40], value[24]; } sw[RU_SWITCHES]; } ru_turn;   // level: -1 the game's own
 enum { RU_CALL, RU_RISE, RU_FALL, RU_SHARE };
 typedef struct { uint8_t what; uint16_t line; int32_t effect, to, with; } ru_deed;   // to: the group, the BuddyParam row, the character's row, the percent; with: the NpcThinkParam row that is there for it
-enum { RU_STATS = 9 };
+typedef struct { int32_t row; uint8_t frames, from; } ru_every;
+enum { RU_STATS = 9, RU_EVERY = 8 };
 static const char *const ru_stats[RU_STATS] = {"vigor", "mind", "endurance", "strength", "dexterity", "intelligence", "faith", "arcane", "level"};   // in the order the game keeps them
 enum { RU_NAME, RU_INFO, RU_CAPTION };
 typedef struct { uint8_t table, kind; uint16_t line, n; int32_t id; uint32_t at; } ru_text;   // n bytes of UTF-8 at this place of words
 typedef struct {
     ru_op *op; ru_ask *ask; ru_turn *turn; ru_text *text; char *words; int n, nask, nturn, ntext, ndeed, bad; uint32_t nwords;   // room for RU_OPS, RU_ASKS, RU_TURNS, RU_TEXTS and RU_WORDS bytes
-    uint8_t tables, quality, effects, spirits; uint16_t lv_of; int most, lv_lo, lv_hi, work[2], crowd[2]; double fp_regen, fp_wait, hold, begin; char name[96], replaces[96]; ru_deed deed[RU_DEEDS];
+    uint8_t tables, quality, effects, spirits; uint16_t lv_of; int most, lv_lo, lv_hi, work[2], crowd[2]; double fp_regen, fp_wait, hold, begin; char name[96], replaces[96]; ru_deed deed[RU_DEEDS]; ru_every every[RU_EVERY]; int nevery;
     void (*say)(void *ctx, const char *text); void *ctx;
 } ru_set;
 static void ru_say(const ru_set *s, const char *fmt, ...) { char b[400]; va_list a; if (!s->say) return; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); s->say(s->ctx, b); }
@@ -122,6 +124,11 @@ static int ru_deeds(ru_set *s, const char *l, size_t k, int line) {   // a line 
         if (!of || ru_words(to + 1, (size_t)(e - to - 1), w, kw, 2) != 2 || !ru_id(w[0], kw[0], &v) || !ru_id(w[1], kw[1], &hi) || v < 0 || hi <= v || hi > 2000) return 0;
         s->lv_of = of; s->lv_lo = v; s->lv_hi = hi; return 1;
     }
+    if ((q = ru_after(l, k, "every", &n)) && q < eq) {
+        const char *e = l + k, *to = memchr(eq, ':', (size_t)(e - eq)), *a = to ? ru_trim(eq + 1, to, &m) : NULL; int32_t row, from; size_t mr; q = ru_trim(q, eq, &mr);
+        if (!to || !ru_id(q, mr, &row) || row <= 0 || !ru_id(a, m, &v) || v < 2 || v > 30 || ru_words(to + 1, (size_t)(e - to - 1), w, kw, 2) != 1 || !ru_id(w[0], kw[0], &from) || from < 1 || from > 60 || s->nevery == RU_EVERY) return 0;
+        s->every[s->nevery++] = (ru_every){row, (uint8_t)v, (uint8_t)from}; return 1;
+    }
     for (q = NULL; d.what < 4 && !(q = ru_after(l, k, word[d.what], &n)); ) d.what++;
     if (!q || q >= eq) return 0;
     q = ru_trim(q, eq, &m); if (!ru_id(q, m, &d.effect) || d.effect <= 0 || c != (d.what == RU_RISE ? 2 : 1) || !ru_id(w[0], kw[0], &d.to) || (c == 2 && (!ru_id(w[1], kw[1], &d.with) || d.with <= 0))) return 0;
@@ -138,7 +145,7 @@ static int ru_writes(ru_set *s, int table, int32_t id, int kind, const char *v, 
 static int ru_parse(ru_set *s, const char *text, size_t n) {
     enum { TOP, PLAYER, SUMMONS, TEXT, ROWS, SKIP }; static const char *const texts[] = {"name", "info", "caption"};
     const char *p = text, *end = text + n; int in = TOP, table = -1, all = 0, line = 0, form = 0, turn = 0; int32_t row = 0;
-    s->n = s->nask = s->nturn = s->ntext = s->ndeed = s->bad = s->most = s->lv_lo = s->lv_hi = 0; s->lv_of = 0; memset(s->work, 0, sizeof s->work); memset(s->crowd, 0, sizeof s->crowd); s->nwords = 0; s->tables = s->quality = s->effects = s->spirits = 0; s->fp_regen = s->fp_wait = s->hold = 0; s->begin = 25; s->name[0] = s->replaces[0] = 0;
+    s->n = s->nask = s->nturn = s->ntext = s->ndeed = s->bad = s->most = s->lv_lo = s->lv_hi = s->nevery = 0; s->lv_of = 0; memset(s->work, 0, sizeof s->work); memset(s->crowd, 0, sizeof s->crowd); s->nwords = 0; s->tables = s->quality = s->effects = s->spirits = 0; s->fp_regen = s->fp_wait = s->hold = 0; s->begin = 25; s->name[0] = s->replaces[0] = 0;
     if (n >= 3 && !memcmp(p, "\xef\xbb\xbf", 3)) p += 3;
     for (const char *nl; p < end; p = nl + 1) {
         nl = memchr(p, '\n', (size_t)(end - p)); if (!nl) nl = end;

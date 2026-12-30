@@ -10,6 +10,7 @@ typedef struct {
     uint32_t player, caller;                              // in the object with every character: the address of the player's own, and of the one that calls the spirits
     uint16_t handle, row, team, effects, hit_by, parts;   // in a character: its handle, its row in the character table, its team, its effects, the handle of who hit it last, its parts
     uint16_t hp, mover, spot;                             // in the first part: the HP now and at most; which part moves it, and in that one where it stands
+    uint16_t step, every, forced;                         // in a character: how long its last step was in seconds, every how many frames the game works on it where that is set for it, and the flag (bit 0) that it is
 } sm_form;
 static uint64_t sm_p(const pt_mem *m, uint64_t a) { uint8_t b[8]; if (!a || (a & 7) || pt_rd(m, a, b, 8)) return 0; uint64_t v = pt_u64(b); return v & 7 ? 0 : v; }   // an address that stands here, 0: none
 static int32_t sm_i(const pt_mem *m, uint64_t a, int32_t none) { uint8_t b[4]; return !a || pt_rd(m, a, b, 4) ? none : (int32_t)pt_u32(b); }
@@ -26,6 +27,12 @@ static int sm_spot(const pt_mem *m, const sm_form *f, uint64_t at, float p[3]) {
     uint8_t b[16]; float v[4]; uint64_t mover = sm_p(m, sm_p(m, at + f->parts) + f->mover); if (!mover || pt_rd(m, mover + f->spot, b, 16)) return 0;
     memcpy(v, b, 16); for (int i = 0; i < 3; i++) { if (!isfinite(v[i]) || fabsf(v[i]) > 100000) return 0; p[i] = v[i]; }
     return p[0] != 0 || p[1] != 0 || p[2] != 0;
+}
+// How often the game works on it. 1: these places hold what they should. now: every how many frames, where that is set for it, else 0; flags: what stands where the flag is
+static int sm_every(const pt_mem *m, const sm_form *f, uint64_t at, int32_t *now, uint32_t *flags) {
+    uint8_t b[4]; float dt; if (!f->every || pt_rd(m, at + f->step, b, 4)) return 0;
+    memcpy(&dt, b, 4); int32_t v = sm_i(m, at + f->every, -9); *flags = (uint32_t)sm_i(m, at + f->forced, 0); *now = *flags & 1 ? v : 0;
+    return isfinite(dt) && dt >= 0 && dt < 1.5f && v >= -1 && v <= 60;
 }
 // Its effects: a list, each entry with the address of its row in the effect table, its ID and the time it has left. How many there are, -1: nothing of that form
 typedef struct { int32_t id; float left; } sm_ef;

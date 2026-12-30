@@ -77,7 +77,7 @@ class Digest(unittest.TestCase):
     def test_the_text(self):
         t = '\n'.join(D.show(self.d, self.names))
         for w in ('Dead: 12 values changed\n', 'Other: 3 values changed, NOT EVERY LINE', 'RED: Other', 'Many Dead (level 3): 2 of 2 came after 3.0 s', 'Second: its effect came once', 'trouble at 52.7 s', '1 to 4', 'main thread 31.0 ms', 'core 7 (2)', 'The main thread, 9 out: 25.0 ms a frame', 'main+0x1000 3.00',
-                  '9 out than none out: +5.0 ms a frame', 'main+0x1000 +5.00'):
+                  '9 out, beside none out: +5.0 ms a frame', 'main+0x1000 +5.00'):
             self.assertIn(w, t)
 
     def test_nothing_to_tell(self):

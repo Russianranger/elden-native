@@ -6,7 +6,7 @@
 static uint8_t mem[2 << 20]; enum { BASE = 0x50000000, WORLD = 0x1000, PLAYER = 0x40000, CALLER = 0x50000 };
 static int rd(void *c, uint64_t a, void *o, size_t n) { (void)c; if (a < BASE || a - BASE > sizeof mem || n > sizeof mem - (a - BASE)) return -1; memcpy(o, mem + (a - BASE), n); return 0; }
 static const pt_mem M = {rd, NULL};
-static const sm_form F = {.player = 0x1eb90, .caller = 0x1ebc0, .handle = 8, .row = 0x60, .team = 0x6c, .effects = 0x178, .hit_by = 0x180, .parts = 0x190, .hp = 0x160, .mover = 0x68, .spot = 0x70};
+static const sm_form F = {.player = 0x1eb90, .caller = 0x1ebc0, .handle = 8, .row = 0x60, .team = 0x6c, .effects = 0x178, .hit_by = 0x180, .parts = 0x190, .hp = 0x160, .mover = 0x68, .spot = 0x70, .step = 0xb0, .every = 0xb4, .forced = 0x1c4};
 static void w32(uint32_t at, uint32_t v) { pt_w32(mem + at, v); } static void w64(uint32_t at, uint64_t v) { pt_w64(mem + at, v); } static void wa(uint32_t at, uint32_t to) { w64(at, to ? BASE + to : 0); }
 static void wf(uint32_t at, float v) { memcpy(mem + at, &v, 4); }
 static uint32_t top = 0x100000; static uint32_t room(uint32_t n) { uint32_t a = top; top = (top + n + 15) & ~15u; return a; }
@@ -57,6 +57,9 @@ int main(void) {
     assert(sm_effects(&M, &F, P, e, 8) == 3 && e[0].id == 102006 && e[0].left == 1.5f && e[1].id == 9540 && e[2].id == 0 && e[2].left == -1 && sm_effects(&M, &F, P, e, 2) == 2 && sm_effects_fit(&M, &F, P, &et));
     w32(en[1] + 8, 0); assert(!sm_effects_fit(&M, &F, P, &et)); w32(en[1] + 8, 9540); wa(list + 0x10, dead[0]); assert(sm_effects(&M, &F, P, e, 8) == -1);
 
+    // how often the game works on one: as it likes, every fifth frame by a flag, and places that hold something else
+    int32_t often; uint32_t flags; wf(PLAYER + 0xb0, 0.033f); w32(PLAYER + 0x1c4, 0x12); assert(sm_every(&M, &F, P, &often, &flags) && !often && flags == 0x12); w32(PLAYER + 0xb4, 5); assert(sm_every(&M, &F, P, &often, &flags) && !often);
+    w32(PLAYER + 0x1c4, 0x13); assert(sm_every(&M, &F, P, &often, &flags) && often == 5); w32(PLAYER + 0xb4, 500); assert(!sm_every(&M, &F, P, &often, &flags)); w32(PLAYER + 0xb4, 2); wf(PLAYER + 0xb0, 9); assert(!sm_every(&M, &F, P, &often, &flags));
     // a fifth of 100 on four of them, on 17, on none; one HP stays
     assert(sm_part(100, 20, 4, 90) == 5 && sm_part(100, 20, 17, 90) == 2 && sm_part(3, 20, 7, 90) == 1 && sm_part(1000, 100, 1, 90) == 89 && !sm_part(100, 20, 0, 90) && !sm_part(100, 20, 4, 1) && !sm_part(0, 20, 4, 90) && !sm_part(-5, 20, 4, 90));
     // what the character is made of: an object the player's leads to, with eight numbers whose sum is the level and 79 more; another object before it does not count that way

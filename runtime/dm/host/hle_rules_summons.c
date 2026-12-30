@@ -17,9 +17,9 @@ typedef struct {
     int32_t ways[S_WAYS]; double fired, put;                          // what makes an AI row one of a called one (k_ways); when its effect came; the last enemy (by its time) that was put into its row
 } deed;
 static const char *const k_ways[S_WAYS] = {"logicId", "isBuddyAI", "maxBackhomeDist", "backhomeDist", "backhomeBattleDist"};   // it follows the player, and does not go back to where it came from
-typedef struct { sm_chr c; double came, falls; } one_out;   // falls: since when it is to, 0: it is not
+typedef struct { sm_chr c; double came, falls; int slow; } one_out;   // falls: since when it is to, 0: it is not; slow: the game works on it less often, which is our doing
 typedef struct { uint64_t me, hp_at; int32_t row, hp; } one_seen;
-static const sm_form *g_form; static deed g_d[RU_DEEDS]; static int g_nd, g_show, g_rise, g_most, g_lv, g_lv_lo, g_lv_hi; static uint16_t g_lv_of; static const ru_mem *g_w; static ru_inst *g_x; static int g_nx; static int32_t g_was[256][2]; static int g_nwas;
+static const sm_form *g_form; static deed g_d[RU_DEEDS]; static int g_nd, g_show, g_rise, g_most, g_lv, g_lv_lo, g_lv_hi; static uint16_t g_lv_of; static ru_every g_ev[RU_EVERY]; static int g_nev; static const ru_mem *g_w; static ru_inst *g_x; static int g_nx; static int32_t g_was[256][2]; static int g_nwas;
 static struct { uint64_t world, player, me, all, stats; sm_set set; sm_caller c; uint16_t spot; int tries, fit; double next, looked; } g_at;   // stats: the character's attributes; looked: when they were last read
 static one_out g_out[S_OUT]; static int g_nout; static uint8_t g_place[S_PLACES * 0x10]; static uint32_t g_nplace; static one_seen g_seen[S_SEEN]; static uint8_t g_room[16 << 10];
 enum { C_NONE, C_GAME, C_ASK, C_WAIT };
@@ -44,7 +44,8 @@ static void bytes_out(const char *what, uint64_t at, int n) {
 }
 
 void rs_open(const ru_set *sets, int nsets, const sm_form *form) {
-    g_form = form; for (int i = 0; i < nsets; i++) { g_show |= sets[i].spirits; if (sets[i].most) g_most = sets[i].most; if (sets[i].lv_of) { g_lv_of = sets[i].lv_of; g_lv_lo = sets[i].lv_lo; g_lv_hi = sets[i].lv_hi; } for (int k = 0; k < sets[i].ndeed && g_nd < RU_DEEDS; k++) { g_d[g_nd++] = (deed){.d = sets[i].deed[k]}; g_rise |= sets[i].deed[k].what == RU_RISE; } }
+    g_form = form; for (int i = 0; i < nsets; i++) { g_show |= sets[i].spirits; if (sets[i].most) g_most = sets[i].most; if (sets[i].lv_of) { g_lv_of = sets[i].lv_of; g_lv_lo = sets[i].lv_lo; g_lv_hi = sets[i].lv_hi; } for (int k = 0; k < sets[i].nevery && g_nev < RU_EVERY; k++) g_ev[g_nev++] = sets[i].every[k];
+        for (int k = 0; k < sets[i].ndeed && g_nd < RU_DEEDS; k++) { g_d[g_nd++] = (deed){.d = sets[i].deed[k]}; g_rise |= sets[i].deed[k].what == RU_RISE; } }
 }
 int rs_on(void) { return g_form && (g_nd || g_show); }
 void rs_need(uint8_t *need) { static const char *const t[] = {"BuddyParam", "BuddyStoneParam", "NpcParam", "NpcThinkParam", "SpEffectParam"}; for (int i = 0; rs_on() && i < 5; i++) need[ru_table_at(t[i], strlen(t[i]))] = 1; }
@@ -116,7 +117,7 @@ static void out_step(double t) {
         one_out o = {.came = t}; if (!sm_chr_at(g_w->m, g_form, pt_u64(v + i * 0x10), &o.c) || o.c.hp <= 0) continue;
         int k = 0; while (k < nwas && !(was[k].c.me == o.c.me && was[k].c.row == o.c.row)) k++;
         if (k < nwas) {
-            o.came = was[k].came; o.falls = was[k].falls; was[k].c.me = 0; if (o.falls && t - o.falls > 2.5 && o.c.hp > o.c.most / 4) o.falls = 0;   // (skeletons get up again once)
+            o.came = was[k].came; o.falls = was[k].falls; o.slow = was[k].slow; was[k].c.me = 0; if (o.falls && t - o.falls > 2.5 && o.c.hp > o.c.most / 4) o.falls = 0;   // (skeletons get up again once)
             if (o.falls && t - o.falls > 3 && dm_guest_heap_swap32(o.c.hp_at, (uint32_t)o.c.hp, 0)) SAY_OUT("rules: %.1f s: nothing has taken the last HP of %d: taken from here", t, o.c.row);
         }
         else {
@@ -130,6 +131,23 @@ static void out_step(double t) {
     for (int k = 0; k < nwas; k++) if (was[k].c.me) SAY_OUT("rules: %.1f s: %d is gone after %.0f s%s", t, was[k].c.row, t - was[k].came, was[k].falls ? ", as it was to" : "");
 }
 int rs_out(void) { return out_now(NULL, 0, EVER); }
+int rs_slow(void) { int n = 0; for (int i = 0; i < g_nout; i++) n += g_out[i].slow != 0; return n; }
+// While there are many, the game works on some of them only every few frames: it has a number and a flag for that in each character, which its own events use. The flag stands among others the
+// game writes all the time, so it may get lost and is set again
+static void every_step(double t) {
+    static int was; int n = rs_out(), slow = 0, wrong = 0; if (!g_nev || (!n && !was)) return;
+    for (int i = 0; i < g_nout; i++) {
+        one_out *o = &g_out[i]; int32_t want = 0, now; uint32_t flags; for (int k = 0; k < g_nev; k++) if (g_ev[k].row == o->c.row && n >= g_ev[k].from - (o->slow ? 2 : 0) && !rw_waits()) want = g_ev[k].frames;   // (two fewer before it ends again)
+        if (!want && !o->slow) continue;
+        if (!sm_every(g_w->m, g_form, o->c.me, &now, &flags)) { wrong++; continue; }
+        if (want && !now) { int32_t v = sm_i(g_w->m, o->c.me + g_form->every, 0); if (v == want || dm_guest_heap_swap32(o->c.me + g_form->every, (uint32_t)v, (uint32_t)want)) o->slow = dm_guest_heap_swap32(o->c.me + g_form->forced, flags, flags | 1) || o->slow; }
+        else if (!want && o->slow && (!now || dm_guest_heap_swap32(o->c.me + g_form->forced, flags, flags & ~1u))) o->slow = 0;
+        slow += o->slow;
+    }
+    if (wrong && !was) SAY("rules: %.1f s: how often the game works on %d of them does not stand where it should: left alone", t, wrong);
+    if ((slow > 0) != (was > 0)) SAY("rules: %.1f s: %d of the %d who are out %s", t, slow ? slow : was, n, slow ? "are worked on less often now" : "are worked on every frame again");
+    was = slow ? slow : wrong ? 1 : 0;
+}
 static void out_said(double t) {   // now and then how many are out, for the frame rate beside it in the log
     static double next; static int told, was; int n = out_now(NULL, 0, EVER), k = 0; int32_t kind[S_KINDS * 2]; char b[200] = ""; if (t < next || n == was || told >= 200) return;
     next = t + 5; was = n; told++;
@@ -276,6 +294,6 @@ void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]) {
         if (q->d.what == RU_RISE && g_dead.row && !out_now(q, 0, EVER) && !(g_c.st && g_c.q == q)) rise_put(q);   // ahead of the spell, so that the game's own way raises it as well
     }
     if (g_rise) deaths_step(t);
-    call_step(t); cut_step(t); out_said(t);
+    call_step(t); cut_step(t); every_step(t); out_said(t);
 }
 #endif

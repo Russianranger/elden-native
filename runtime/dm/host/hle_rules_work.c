@@ -22,7 +22,7 @@ int dm_main_tid(void); uint64_t vka_frame(void);
 enum { W_UP = 14, W_MAX = 24000, W_MODS = 200, W_CAP = 1 << 14, W_LINES = 40, W_CODE = 16 };
 typedef struct { uint64_t at[W_UP + 2]; } look_t;   // where it was, its link register, then the return addresses of the frames above; 0 ends them
 static look_t *g_look; static _Atomic uint32_t g_n; static _Atomic int g_on, g_in; static timer_t g_timer; static uint64_t g_mask;
-static struct { int alone[2], crowd[2]; double since, from, until; uint64_t ran, frame; char when[60]; } g_w;
+static struct { int alone[2], crowd[2], many[2], stage, again; double since, from, until; uint64_t ran, frame; char when[60]; } g_w;
 
 // ---------- The looks ----------
 static void on_look(int sig, siginfo_t *si, void *uc_) {   // on the main thread, wherever it is: no lock, no allocation
@@ -111,13 +111,18 @@ static void end(double t) {
     free(w.f); free(g_look); g_look = NULL;
 }
 
-void rw_open(const ru_set *sets, int nsets) { for (int i = 0; i < nsets; i++) { if (sets[i].work[0]) memcpy(g_w.alone, sets[i].work, sizeof g_w.alone); if (sets[i].crowd[0]) memcpy(g_w.crowd, sets[i].crowd, sizeof g_w.crowd); } }
+// stage: 0 a crowd is still to be looked at as the game has it, 1 this is done. again: then once more, with some of them worked on less often
+void rw_open(const ru_set *sets, int nsets) {
+    for (int i = 0; i < nsets; i++) { if (sets[i].work[0]) memcpy(g_w.alone, sets[i].work, sizeof g_w.alone); if (sets[i].crowd[0]) memcpy(g_w.crowd, sets[i].crowd, sizeof g_w.crowd); g_w.again |= sets[i].nevery > 0; }
+    memcpy(g_w.many, g_w.crowd, sizeof g_w.many); g_w.stage = !g_w.crowd[0];
+}
+int rw_waits(void) { return !g_w.stage; }
 void rw_step(double t, double there, int out) {
-    if (atomic_load(&g_on)) { if (t >= g_w.until) end(t); return; }
+    if (atomic_load(&g_on)) { if (t < g_w.until) return; end(t); if (!g_w.crowd[0] && g_w.many[0] && !g_w.stage) { g_w.stage = 1; g_w.since = 0; if (g_w.again) memcpy(g_w.crowd, g_w.many, sizeof g_w.crowd); } return; }
     if (there < 0) { g_w.since = 0; return; }
     if (g_w.alone[0] && there >= g_w.alone[1] && !out) { (void)begin(t, g_w.alone[0], "none out"); g_w.alone[0] = 0; return; }
     if (!g_w.crowd[0] || out < g_w.crowd[1]) { g_w.since = 0; return; }
     if (!g_w.since) g_w.since = t;
-    if (t - g_w.since > 3) { char when[40]; snprintf(when, sizeof when, "%d out", out); (void)begin(t, g_w.crowd[0], when); g_w.crowd[0] = 0; }   // (once they are here and at it)
+    if (t - g_w.since > 3) { char when[60]; int slow = rs_slow(); if (g_w.stage && !slow) { g_w.since = 0; return; } if (slow) snprintf(when, sizeof when, "%d out and %d of them worked on less often", out, slow); else snprintf(when, sizeof when, "%d out", out); (void)begin(t, g_w.crowd[0], when); g_w.crowd[0] = 0; }   // (once they are here and at it)
 }
 #endif
