@@ -108,8 +108,18 @@ dopingSpEffect_lv0-10 = 1448000
 
 [NpcParam 135004000]            # the curved swords become a crossbow: what the game changed from the one skeleton to the other
 difference = 35004000 35001000
-[NpcThinkParam 135004000]
+getSoul = row 135000000
+itemLotId_enemy = row 135000000
+itemLotId_map = row 135000000
+[NpcThinkParam 135004000]       # it fights like the one with the crossbow and follows like the one with the spear
 difference = 35004000 35001000
+logicId = row 135000000
+isBuddyAI = row 135000000
+maxBackhomeDist = row 135000000
+backhomeDist = row 135000000
+backhomeBattleDist = row 135000000
+[NpcThinkParam 141660000]       # the one that rises is mostly someone on two legs: it follows like the skeletons
+logicId = row 135000000
 [NpcParam 136610000]
 hp *= 0.6
 spEffectID31 = 1447001          # all of them wither
@@ -302,6 +312,7 @@ refId1 = 10490000
 # ---- Summoning everywhere: no summoning stone is out of reach, none waits for its enemies to be gone ----
 [BuddyStoneParam *]
 activateRange = 65535
+overwriteReturnRange = -1       # and as far as that they may go
 eliminateTargetEntityId = 0
 summonedEventFlagId = 0
 overwriteActivateRegionEntityId = 0
@@ -463,6 +474,8 @@ show
 [NpcParam 35001000]
 show
 [NpcParam 35004000]
+show
+[NpcThinkParam 135000000]
 show
 [NpcThinkParam 135004000]
 show

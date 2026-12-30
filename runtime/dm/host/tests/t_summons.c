@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-static uint8_t mem[2 << 20]; enum { BASE = 0x50000000, WORLD = 0x1000, PLAYER = 0x40000, CALLER = 0x50000, STONES = 0x60000 };
+static uint8_t mem[2 << 20]; enum { BASE = 0x50000000, WORLD = 0x1000, PLAYER = 0x40000, CALLER = 0x50000 };
 static int rd(void *c, uint64_t a, void *o, size_t n) { (void)c; if (a < BASE || a - BASE > sizeof mem || n > sizeof mem - (a - BASE)) return -1; memcpy(o, mem + (a - BASE), n); return 0; }
 static const pt_mem M = {rd, NULL};
 static const sm_form F = {.player = 0x1eb90, .caller = 0x1ebc0, .handle = 8, .row = 0x60, .team = 0x6c, .effects = 0x178, .hit_by = 0x180, .parts = 0x190, .hp = 0x160, .mover = 0x68, .spot = 0x70};
@@ -40,14 +40,14 @@ int main(void) {
     wa(v, all); wa(v + 8, all + 90 * 8); wa(v + 16, all + 0x4000); assert(sm_all_find(&M, &F, W, P, buf, sizeof buf) == BASE + v); wa(v + 8, all + 60 * 8); assert(!sm_all_find(&M, &F, W, P, buf, sizeof buf)); wa(v + 8, all + 90 * 8);
 
     // the one that calls: a tree of groups at its start, a word more before the call than the PC version has, and one form without
-    static const int32_t stones[] = {0, 10000100, 10000102}; pt_table st; table(STONES, "BUDDY_STONE_PARAM_ST", stones, 3, 0x40, &st); sm_caller k = {0};
-    assert(!sm_caller_find(&M, &F, W, 200000, &st, &k)); uint32_t l = node(200000, 0, 0), r = node(20200000, node(258000, 0, 0), 0), root = node(215000, l, r); wa(CALLER, l); wa(CALLER + 8, root); wa(WORLD + F.caller, CALLER);
+    sm_caller k = {0};
+    assert(!sm_caller_find(&M, &F, W, 200000, &k)); uint32_t l = node(200000, 0, 0), r = node(20200000, node(258000, 0, 0), 0), root = node(215000, l, r); wa(CALLER, l); wa(CALLER + 8, root); wa(WORLD + F.caller, CALLER);
     assert(sm_group(&M, BASE + CALLER, 200000) == BASE + l && sm_group(&M, BASE + CALLER, 258000) && sm_group(&M, BASE + CALLER, 20200000) == BASE + r && !sm_group(&M, BASE + CALLER, 212000) && !sm_group(&M, BASE + PLAYER, 200000));
-    assert(sm_caller_find(&M, &F, W, 200000, &st, &k) == 1 && !k.ask && !sm_caller_find(&M, &F, W, 212000, &st, &k));   // its tree alone; and not without a group that must be there
-    w64(CALLER + 0x18, 85); w32(CALLER + 0x28, 0xffffffffu); w32(CALLER + 0x2c, 215003); w32(CALLER + 0x40, 10000102); assert(sm_caller_find(&M, &F, W, 200000, &st, &k) == 2 && k.at == BASE + CALLER && k.ask == 0x28);
-    w32(CALLER + 0x40, 777); assert(sm_caller_find(&M, &F, W, 200000, &st, &k) == 1); w32(CALLER + 0x40, 10000100); w32(CALLER + 0x2c, 299900); assert(sm_caller_find(&M, &F, W, 200000, &st, &k) == 1); w32(CALLER + 0x2c, 0xffffffffu);
-    wa(WORLD + F.caller, 0); wa(WORLD + F.player + 0x88, CALLER); assert(sm_caller_find(&M, &F, W, 200000, &st, &k) == 2 && k.ask == 0x28);   // elsewhere near the player's address
-    memset(mem + CALLER + 0x10, 0, 0x70); w64(CALLER + 0x10, 85); w32(CALLER + 0x20, 0xffffffffu); w32(CALLER + 0x24, 0xffffffffu); assert(sm_caller_find(&M, &F, W, 200000, &st, &k) == 2 && k.ask == 0x20);
+    assert(sm_caller_find(&M, &F, W, 200000, &k) == 1 && !k.ask && !sm_caller_find(&M, &F, W, 212000, &k));   // its tree alone; and not without a group that must be there
+    w64(CALLER + 0x18, 85); w32(CALLER + 0x28, 0xffffffffu); w32(CALLER + 0x2c, 215003); w32(CALLER + 0x40, 10000102); assert(sm_caller_find(&M, &F, W, 200000, &k) == 2 && k.at == BASE + CALLER && k.ask == 0x28);
+    w32(CALLER + 0x40, 777); assert(sm_caller_find(&M, &F, W, 200000, &k) == 1); w32(CALLER + 0x40, 10000100); w32(CALLER + 0x2c, 299900); assert(sm_caller_find(&M, &F, W, 200000, &k) == 1); w32(CALLER + 0x2c, 0xffffffffu);
+    wa(WORLD + F.caller, 0); wa(WORLD + F.player + 0x88, CALLER); assert(sm_caller_find(&M, &F, W, 200000, &k) == 2 && k.ask == 0x28);   // elsewhere near the player's address
+    memset(mem + CALLER + 0x10, 0, 0x70); w64(CALLER + 0x10, 85); w32(CALLER + 0x20, 0xffffffffu); w32(CALLER + 0x24, 0xffffffffu); assert(sm_caller_find(&M, &F, W, 200000, &k) == 2 && k.ask == 0x20);
     assert(!sm_spot(&M, &F, BASE + CALLER, p) && sm_spot(&M, &F, P, p) && !sm_spot_in(&M, BASE + CALLER, 0x60, 0x140, p)); wf(CALLER + 0xc0, 103); wf(CALLER + 0xc4, 20.5f); wf(CALLER + 0xc8, -44); assert(sm_spot_in(&M, BASE + CALLER, 0x60, 0x140, p) == 0xc0 && !sm_spot_in(&M, BASE + CALLER, 0x60, 0xc8, p));
 
     // effects: a list of three; another owner; an entry whose row is not the one of its ID
@@ -60,6 +60,6 @@ int main(void) {
     // a fifth of 100 on four of them, on 17, on none; one HP stays
     assert(sm_part(100, 20, 4, 90) == 5 && sm_part(100, 20, 17, 90) == 2 && sm_part(3, 20, 7, 90) == 1 && sm_part(1000, 100, 1, 90) == 89 && !sm_part(100, 20, 0, 90) && !sm_part(100, 20, 4, 1) && !sm_part(0, 20, 4, 90) && !sm_part(-5, 20, 4, 90));
     // memory at random: nothing is found and nothing is read outside
-    srand(5); for (int i = 0; i < 40; i++) { for (size_t j = 0; j < sizeof mem; j += 4) pt_w32(mem + j, rand() % 3 ? (uint32_t)rand() % 200 : BASE + ((uint32_t)rand() % sizeof mem & ~7u)); (void)sm_set_find(&M, &F, W, P, &s, buf, sizeof buf); (void)sm_all_find(&M, &F, W, P, buf, sizeof buf); (void)sm_caller_find(&M, &F, W, 200000, &st, &k); (void)sm_effects(&M, &F, P, e, 8); }
+    srand(5); for (int i = 0; i < 40; i++) { for (size_t j = 0; j < sizeof mem; j += 4) pt_w32(mem + j, rand() % 3 ? (uint32_t)rand() % 200 : BASE + ((uint32_t)rand() % sizeof mem & ~7u)); (void)sm_set_find(&M, &F, W, P, &s, buf, sizeof buf); (void)sm_all_find(&M, &F, W, P, buf, sizeof buf); (void)sm_caller_find(&M, &F, W, 200000, &k); (void)sm_effects(&M, &F, P, e, 8); }
     puts("ok"); return 0;
 }

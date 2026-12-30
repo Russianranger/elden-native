@@ -9,12 +9,13 @@
 #include "summons.h"
 
 #if defined(__ANDROID__)
-enum { S_KINDS = 8, S_OUT = 96, S_EF = 256, S_SEEN = 4096 };
+enum { S_KINDS = 8, S_OUT = 96, S_EF = 256, S_SEEN = 4096, S_WAYS = 5 };
 typedef struct {
     ru_deed d; int32_t group, cut; int on, own;                       // group: the trigger of its rows; cut: what its effect asks for in the game's own way now, -1: nothing; on: its effect is there; own: it can ask in that way
     int want, nkind, nold; int32_t kind[S_KINDS], old[S_KINDS];       // how many come; their character rows; the triggers their rows had before the rules
-    int32_t logic, buddy; double fired, put;                          // what makes an AI row one of a called one; when its effect came; the last enemy (by its time) that was put into its row
+    int32_t ways[S_WAYS]; double fired, put;                          // what makes an AI row one of a called one (k_ways); when its effect came; the last enemy (by its time) that was put into its row
 } deed;
+static const char *const k_ways[S_WAYS] = {"logicId", "isBuddyAI", "maxBackhomeDist", "backhomeDist", "backhomeBattleDist"};   // it follows the player, and does not go back to where it came from
 typedef struct { sm_chr c; double came, falls; } one_out;   // falls: since when it is to, 0: it is not
 typedef struct { uint64_t me, hp_at; int32_t row, hp; } one_seen;
 static const sm_form *g_form; static deed g_d[RU_DEEDS]; static int g_nd, g_show, g_rise, g_most; static const ru_mem *g_w; static ru_inst *g_x; static int g_nx; static int32_t g_was[256][2]; static int g_nwas;
@@ -62,20 +63,20 @@ void rs_tables(const ru_mem *w, ru_inst *x, int nx) {   // the rules are in them
             q->want++; add_one(q->kind, &q->nkind, kind); id = pt_id(w->m, &b->t, k); for (int j = 0; j < g_nwas; j++) if (g_was[j][0] == id && g_was[j][1] > 0 && g_was[j][1] != q->group) add_one(q->old, &q->nold, g_was[j][1]);
         }
         q->cut = get(e, q->d.effect, "cycleOccurrenceSpEffectId", -1); if (q->cut == q->group) q->own = 1;
-        if (q->d.what == RU_RISE) { q->logic = get(th, q->d.with, "logicId", -1); q->buddy = get(th, q->d.with, "isBuddyAI", 0); }
+        for (int k = 0; q->d.what == RU_RISE && k < S_WAYS; k++) q->ways[k] = get(th, q->d.with, k_ways[k], 0);
         if (!q->want) LOG("[RED] rules: line %d: BuddyParam has no row with trigger %d and a character", q->d.line, q->group);
     }
 }
 
 // ---------- Finding them ----------
 static void look_for(double t) {
-    ru_inst *st = tb("BuddyStoneParam"), *ef = tb("SpEffectParam"); int all; const pt_mem *m = g_w->m;
+    ru_inst *ef = tb("SpEffectParam"); int all; const pt_mem *m = g_w->m;
     g_at.next = t + (++g_at.tries < 8 ? 2 : 30); int32_t key = 0; for (int i = 0; i < g_nwas && key <= 0; i++) key = g_was[i][1];
     if (!g_at.fit && ef && sm_effects_fit(m, g_form, g_at.player, &ef->t)) { g_at.fit = 1; SAY("rules: the called ones: the player's effects can be read"); }
     if (!g_at.set.slots && sm_set_find(m, g_form, g_at.world, g_at.player, &g_at.set, g_room, sizeof g_room)) SAY("rules: the called ones: the game has %u places for them", g_at.set.n);
     if (g_rise && !g_at.all && (g_at.all = sm_all_find(m, g_form, g_at.world, g_at.player, g_room, sizeof g_room))) SAY("rules: the called ones: the list of every character is at +%#llx", (unsigned long long)(g_at.all - g_at.world));
     if (!g_at.c.ask) {
-        int r = sm_caller_find(m, g_form, g_at.world, key, st ? &st->t : NULL, &g_at.c);
+        int r = sm_caller_find(m, g_form, g_at.world, key, &g_at.c);
         if (r == 2) {
             SAY("rules: the called ones: what calls them has its waiting call at +%#x (now %d, the last %d; stone in reach %d, theirs %d)", g_at.c.ask, sm_i(m, g_at.c.at + g_at.c.ask, 0), sm_i(m, g_at.c.at + g_at.c.ask + 4, 0), sm_i(m, g_at.c.at + g_at.c.ask + 0x18, 0), sm_i(m, g_at.c.at + g_at.c.ask + 0x1c, 0));
             for (int i = 0; i < g_nd; i++) {
@@ -119,10 +120,10 @@ static int fall(one_out *o, double t) {   // to its last point of HP, the game's
 static one_out *weakest(const deed *q, int32_t row, double to) { one_out *w = NULL; for (int i = 0; i < g_nout; i++) { one_out *o = &g_out[i]; if (!o->falls && o->came < to && (q ? is_of(q, o->c.row) : !row || o->c.row == row) && (!w || o->c.hp < w->c.hp)) w = o; } return w; }
 
 // ---------- The last enemy that died ----------
-static void rise_put(deed *q) {   // into the row that is there for it, with its own ways and the senses of a called one
+static void rise_put(deed *q) {   // into the row that is there for it, with its own ways to fight and those of a called one to follow
     ru_inst *b = tb("BuddyParam"), *th = tb("NpcThinkParam"); if (!g_dead.row || !b || q->kind[0] == g_dead.row || q->put == g_dead.t) return;
     q->put = g_dead.t; uint64_t to = th ? pt_row(g_w->m, &th->t, q->d.with) : 0, from = th && g_dead.think ? pt_row(g_w->m, &th->t, g_dead.think) : 0; int ai = to && from && ru_copy(g_w, th, to, from) >= 0;
-    if (ai) { put(th, q->d.with, "logicId", q->logic); put(th, q->d.with, "isBuddyAI", q->buddy); }
+    for (int k = 0; ai && k < S_WAYS; k++) put(th, q->d.with, k_ways[k], q->ways[k]);
     if (!put(b, q->d.to, "npcParamId", g_dead.row) || !put(b, q->d.to, "npcThinkParamId", q->d.with)) return;
     q->kind[0] = g_dead.row; q->nkind = 1; SAY("rules: the one that can rise now is %d (AI of %d%s)", g_dead.row, ai ? g_dead.think : q->d.with, ai ? "" : ", its own is not known");
 }
@@ -172,9 +173,9 @@ static void call_begin(deed *q, double t) {
     SAY("rules: %.1f s: %d on the player: group %d, %d of them (%d of it were out, %d others): %s", t, q->d.effect, q->group, q->want, there, others, game ? "the game's own way first" : ask ? "asked for directly" : "the game's own way alone");
     if (game) g_c.st = C_GAME; else if (ask) c_ask(t, 0); else g_c.st = C_WAIT;
 }
-static int32_t any_stone(void) {   // one the game has, for a call without any in reach
+static int32_t any_stone(void) {   // one the game has, by its ID in the map, for a call without any in reach
     ru_inst *x = tb("BuddyStoneParam"); const pt_field *f = x ? ru_field(x->name, "talkChrEntityId", 15) : NULL;
-    for (uint32_t k = 0; f && k < x->t.rows; k++) { int32_t id = pt_id(g_w->m, &x->t, k); if (id > 0 && ru_val(g_w->m, ru_at(&x->t, k), f) > 0) return id; }
+    for (uint32_t k = 0; f && k < x->t.rows; k++) { double id = ru_val(g_w->m, ru_at(&x->t, k), f); if (id > 0 && id < 2147483648.0) return (int32_t)id; }
     return 0;
 }
 static void call_step(double t) {

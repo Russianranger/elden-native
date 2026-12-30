@@ -71,7 +71,7 @@ static uint64_t sm_all_find(const pt_mem *m, const sm_form *f, uint64_t world, u
 
 // ---------- The one that calls them ----------
 // It begins with a tree of the groups (the BuddyParam rows that have one trigger), then holds the call that waits to be carried out, -1 for none, and the last that was. at + ask: that call; 4
-// further the last; 0x18 further the summoning stone in reach, 0x1c the one of those who are out (0: none)
+// further the last; 0x18 further the summoning stone in reach, 0x1c the one of those who are out: the ID the stone has in the map (BuddyStoneParam talkChrEntityId), 0: none
 typedef struct { uint64_t at; uint16_t ask; } sm_caller;
 static uint64_t sm_group(const pt_mem *m, uint64_t caller, int32_t key) {   // the group's place in the tree, 0: it has none
     uint8_t b[0x24]; uint64_t n = sm_p(m, caller + 8);
@@ -79,19 +79,19 @@ static uint64_t sm_group(const pt_mem *m, uint64_t caller, int32_t key) {   // t
     return 0;
 }
 static int sm_call_ok(const pt_mem *m, uint64_t caller, int32_t v) { return v == -1 || (v > 0 && sm_group(m, caller, v / 100 * 100)); }
-static int sm_stone_ok(const pt_mem *m, const pt_table *stones, int32_t v) { return !v || (v > 0 && (!stones || pt_place(m, stones, v) >= 0)); }
-static int sm_caller_at(const pt_mem *m, uint64_t at, int32_t key, const pt_table *stones, sm_caller *c) {   // key: a group the game surely has. 2 found; 1: its tree is there, the call is not where it could be
+static int sm_stone_ok(int32_t v) { return !v || v == -1 || v >= 10000; }
+static int sm_caller_at(const pt_mem *m, uint64_t at, int32_t key, sm_caller *c) {   // key: a group the game surely has. 2 found; 1: its tree is there, the call is not where it could be
     uint8_t b[0x80]; if (!at || (at & 7) || !sm_group(m, at, key) || pt_rd(m, at, b, sizeof b)) return 0;
     c->at = at; c->ask = 0;
     for (uint16_t i = 0x20; i <= 0x40; i += 8) {
         int32_t ask = (int32_t)pt_u32(b + i), last = (int32_t)pt_u32(b + i + 4), near_ = (int32_t)pt_u32(b + i + 0x18), own = (int32_t)pt_u32(b + i + 0x1c); uint64_t n = pt_u64(b + i - 0x10);
-        if (n && n < 100000 && sm_call_ok(m, at, ask) && sm_call_ok(m, at, last) && sm_stone_ok(m, stones, near_) && sm_stone_ok(m, stones, own)) { c->ask = i; return 2; }
+        if (n && n < 100000 && sm_call_ok(m, at, ask) && sm_call_ok(m, at, last) && sm_stone_ok(near_) && sm_stone_ok(own)) { c->ask = i; return 2; }
     }
     return 1;
 }
-static int sm_caller_find(const pt_mem *m, const sm_form *f, uint64_t world, int32_t key, const pt_table *stones, sm_caller *c) {   // where it was, else around the player's
-    sm_caller one = {0}; int r = sm_caller_at(m, sm_p(m, world + f->caller), key, stones, c); if (r) return r;
-    for (uint32_t i = f->player > 0x200 ? f->player - 0x200 : 0; i < f->player + 0x400; i += 8) if ((r = sm_caller_at(m, sm_p(m, world + i), key, stones, &one))) { *c = one; return r; }
+static int sm_caller_find(const pt_mem *m, const sm_form *f, uint64_t world, int32_t key, sm_caller *c) {   // where it was, else around the player's
+    sm_caller one = {0}; int r = sm_caller_at(m, sm_p(m, world + f->caller), key, c); if (r) return r;
+    for (uint32_t i = f->player > 0x200 ? f->player - 0x200 : 0; i < f->player + 0x400; i += 8) if ((r = sm_caller_at(m, sm_p(m, world + i), key, &one))) { *c = one; return r; }
     return 0;
 }
 static uint16_t sm_spot_in(const pt_mem *m, uint64_t at, uint16_t from, uint16_t to, const float p[3]) {   // where in an object a place near this one is noted, 0: nowhere
