@@ -21,7 +21,7 @@ static double val(const ru_inst *x, int table, int32_t row, const char *field) {
 static uint8_t *at(uint64_t a) { return mem + (a - BASE); }
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    static ru_op ops[RU_OPS]; static ru_ask asks[RU_ASKS]; static ru_turn turns[RU_TURNS]; ru_set s = {.op = ops, .ask = asks, .turn = turns, .say = say};
+    static ru_op ops[RU_OPS]; static ru_ask asks[RU_ASKS]; static ru_turn turns[RU_TURNS]; static ru_text texts[RU_TEXTS]; static char words[RU_WORDS]; ru_set s = {.op = ops, .ask = asks, .turn = turns, .text = texts, .words = words, .say = say};
     int magic = ru_table_at("Magic", 5), stone = ru_table_at("BuddyStoneParam", 15), sp = ru_table_at("SpEffectParam", 13), dist = ru_table_at("LoadBalancerNewDrawDistScaleParam", 33), failed;
     assert(magic == 0 && stone == 3 && ru_table_at("Magi", 4) < 0 && ru_table_at("Magics", 6) < 0 && ru_tables[dist].every);
     // the places of the fields: rising never past the row, none twice in a table under one name
@@ -58,7 +58,7 @@ int main(void) {
 
     // a row made from another, then changed; a value times a number, whole where the field is; a table the game has more than once, with a row only one of them has
     static const char made[] = "rules 1\n[SpEffectParam 212000]\nstateInfo = 357\n[SpEffectParam 0]\ncopy = 212000\nstateInfo = 373\n[Magic 4000]\nmp *= 1.5\nstamina*=1000\n[LoadBalancerNewDrawDistScaleParam *]\nDrawDist_ScaleBegin = 2\nDrawDist_ScaleBegin *= 0.25\n[LoadBalancerNewDrawDistScaleParam 7]\nDrawDist_LvEnd = 9\n[Magic 5000]\ncopy = 5001\n";
-    assert(ru_parse(&s, made, sizeof made - 1) && !s.bad && s.n == 9 && ops[1].what == RU_COPY && ops[1].v == 212000 && ops[3].times && !ops[5].times);
+    assert(ru_parse(&s, made, sizeof made - 1) && !s.bad && s.n == 9 && ops[1].what == RU_COPY && ops[1].v == 212000 && ops[3].how == RU_TIMES && !ops[5].how);
     assert(ru_apply(&s, &w, t, N, 0, NULL, &failed) == 1 + 2 + 2 + 7 * 2 + 1 && failed == 1 && told("line 16: Magic has no row 5000, or not the one to copy")); HAVE;
     assert(val(E0, sp, 212000, "stateInfo") == 357 && val(E0, sp, 0, "stateInfo") == 373 && val(E0, sp, 0, "iconId") == 0x02020202 && val(E0, sp, 0, "spiritDeathSpEffectId") == 0x02020202);
     assert(val(M0, magic, 4000, "mp") == 386 && val(M0, magic, 4000, "stamina") == 32767 && val(&t[3], dist, 1, "DrawDist_ScaleBegin") == 0.5 && val(&t[4], dist, 0, "DrawDist_ScaleBegin") == 0.5 && val(&t[5], dist, 7, "DrawDist_ScaleBegin") == 0.5 && val(&t[5], dist, 7, "DrawDist_LvEnd") == 9 && val(&t[4], dist, 1, "DrawDist_LvEnd") == 2);
@@ -67,6 +67,27 @@ int main(void) {
     static const char only[] = "rules 1\n[Magic 5000]\ncopy = 5030\n"; assert(ru_parse(&s, only, sizeof only - 1) && ru_apply(&s, &w, t, N, 0, NULL, &failed) == 1 && !memcmp(at(pt_row(&M, &M0->t, 5000)), at(pt_row(&M, &M0->t, 5030)), 0xa8) && !ru_gone(&M, M0)); M0->set = 1;
     pt_w32(at(pt_row(&M, &M0->t, 5000)), 0x02020202); assert(ru_gone(&M, M0) == 1); AGAIN;
     static const char badcopy[] = "rules 1\n[Magic *]\ncopy = 5030\n[Magic 1]\ncopy *= 2\ncopy = 1.5\nmp *= -1\nmp *= 2000\n"; assert(ru_parse(&s, badcopy, sizeof badcopy - 1) && s.bad == 5 && !s.n); AGAIN;
+
+    // no more than, no less than; several fields by their numbers; what another row holds, of this table or another; what the game changed from one row to another
+    { uint8_t *a = at(pt_row(&M, &M0->t, 4000)), *b = at(pt_row(&M, &M0->t, 5000)); pt_w16(a + 0x10, 700); pt_w16(b + 0x10, 5); pt_w32(a + 0x68, 111); pt_w32(a + 0x6c, 5000); pt_w32(b + 0x70, 333); pt_w32(a + 0x70, 222); }
+    static const char more_[] = "rules 1\nname = More\nreplaces = First steps\n[Magic *]\nmp <= 600\nstamina >= 600\n[Magic 5030]\nrefId4-6 = -1\nrefId1 = Magic 4000 refId1\nrefId2-3 = row 4000\nmp=row 5000\n[SpEffectParam 0]\nvfxId = Magic 5000 refId3\n[Magic 5000]\ncopy = Magic 4000 refId2\n";
+    assert(ru_parse(&s, more_, sizeof more_ - 1) && !s.bad && s.n == 11 && !strcmp(s.replaces, "First steps") && ops[0].how == RU_MOST && ops[1].how == RU_LEAST && ops[2].f->at == 0x78 && ops[4].f->at == 0x80 && ops[5].from == magic + 1 && ops[7].g->at == 0x70 && ops[10].what == RU_COPY);
+    assert(ru_apply(&s, &w, t, N, 0, NULL, &failed) == 2 + 2 + 3 + 1 + 2 + 1 + 1 + 0 && !failed);
+    assert(val(M0, magic, 4000, "mp") == 600 && val(M0, magic, 5030, "stamina") == 771 && val(M0, magic, 4000, "stamina") == 600 && val(M0, magic, 5030, "mp") == 5 && val(M0, magic, 5030, "refId1") == 111 && val(M0, magic, 5030, "refId2") == 5000 && val(M0, magic, 5030, "refId3") == 222);
+    assert(val(M0, magic, 5030, "refId4") == -1 && val(M0, magic, 5030, "refId6") == -1 && val(M0, magic, 5030, "refId7") == 0x03030303 && val(E0, sp, 0, "vfxId") == 333); AGAIN;
+    { uint8_t *a = at(pt_row(&M, &M0->t, 4000)), *b = at(pt_row(&M, &M0->t, 5000)), *c = at(pt_row(&M, &M0->t, 5030)); memcpy(b, a, 0xa8); memcpy(c, a, 0xa8);   // 5000 is 4000 with another cost, one more flag, another projectile; 5030 one like 4000 with a value beside that flag and two projectiles of its own
+      pt_w16(b + 0x10, 44); b[0x31] ^= 4; pt_w32(b + 0x68, 0x01020304); c[0x32] = 9; pt_w32(c + 0x68, 77); pt_w32(c + 0x90, 88); }
+    static const char diff[] = "rules 1\n[Magic 5030]\ndifference = 4000 5000\n[SpEffectParam 0]\ndifference = 0 9\n"; assert(ru_parse(&s, diff, sizeof diff - 1) && !s.bad && s.n == 2 && ops[0].what == RU_DIFF && ops[0].v == 4000 && ops[0].other == 5000); nsaid = 0;
+    assert(ru_apply(&s, &w, t, N, 0, NULL, &failed) == 1 && failed == 1 && told("line 5: SpEffectParam has no row 0, or not the one to copy")); { uint8_t *c = at(pt_row(&M, &M0->t, 5030)); assert(pt_u16(c + 0x10) == 44 && c[0x31] == (1 ^ 4) && c[0x32] == 9 && pt_u32(c + 0x68) == 0x01020304 && pt_u32(c + 0x90) == 88 && !ru_gone(&M, M0)); } AGAIN;
+    static const char badmore[] = "rules 1\n[Magic 5030]\nrefId1 = row\nrefId1 = Magic 1\nrefId1 = Magic 1 mana\nrefId1 *= row 4000\nrefId9-12 = 1\nmana1-2 = 3\ndifference = 4000\ndifference = 4000 5000 5030\nmp = row 77\nrefId2-1 = 3\n"; nsaid = 0;
+    assert(ru_parse(&s, badmore, sizeof badmore - 1) && s.bad == 9 && s.n == 2 + 1 && told("line 7: Magic has no field refId11") && told("line 8: Magic has no field mana1-2") && told("line 9: which rows of Magic?") && ru_apply(&s, &w, t, N, 0, NULL, &failed) == 2 && failed == 1 && told("line 11: Magic has no row 77 to take a value from")); AGAIN;
+
+    // what the host does with those the game has called, and texts
+    static const char dead[] = "rules 1\n[summons]\nshow\nmost = 20\ncall 102006 = 215000\nrise 7230=23500000 141660000\nfall 7240 = 0\nshare 7250 = 25\n[Text EquipParamGoods 4900]\nname = Bone Archers  # ours\ncaption = One.\\n\\nTwo = 2, \\x\n[Magic 5030]\nmp = 1\n";
+    assert(ru_parse(&s, dead, sizeof dead - 1) && !s.bad && s.spirits && s.most == 20 && s.ndeed == 4 && s.n == 1 && s.ntext == 2 && s.deed[0].what == RU_CALL && s.deed[0].effect == 102006 && s.deed[0].to == 215000 && s.deed[1].what == RU_RISE && s.deed[1].with == 141660000 && s.deed[2].to == 0 && s.deed[3].what == RU_SHARE && s.deed[3].to == 25);
+    assert(texts[0].id == 4900 && texts[0].kind == RU_NAME && texts[0].table == ru_table_at("EquipParamGoods", 15) && texts[0].n == 12 && !memcmp(words, "Bone Archers", 12) && texts[1].kind == RU_CAPTION && texts[1].at == 12 && !memcmp(words + 12, "One.\n\nTwo = 2, \\x", texts[1].n));
+    static const char baddead[] = "rules 1\n[summons]\ncall = 3\ncall 5\ncall 5 = 0\nrise 5 = 6\nshare 5 = 101\nmost = 0\nraise 5 = 6\nmost 5 = 6\n[Text EquipParamGoods]\n[Text Goods 5]\nname = left out\n[Text EquipParamGoods 5]\ntitle = A\nname =\nshow\n"; nsaid = 0;
+    assert(ru_parse(&s, baddead, sizeof baddead - 1) && s.bad == 13 && !s.ndeed && !s.ntext && told("line 9: [summons] does not know \"raise 5 = 6\"") && told("line 11: which row of EquipParamGoods?") && told("line 12: no table called Goods") && told("line 15: a text is a name") && told("line 16: an empty text")); AGAIN;
 
     // turns: what one changes is put back when it is over, over what always holds, and a table's mark follows
     static const char tour[] = "rules 1\nname = Tour\nturns 8   40\n[Magic 5030]\nmp = 20\n[LoadBalancerNewDrawDistScaleParam *]\nDrawDist_ScaleBegin = 1\nturn = Shadows low\nquality shadows = 1\nquality fog=0\n[Magic 5030]\nmp *= 2\nstamina = 1\nturn = Parts\nswitch DM_VK_CHUNK = 128\n[LoadBalancerNewDrawDistScaleParam *]\nDrawDist_ScaleBegin *= 0.5\nswitch DM_ER_LONG = \n";

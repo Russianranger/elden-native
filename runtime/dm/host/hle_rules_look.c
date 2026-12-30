@@ -43,17 +43,25 @@ static void code_out(uint64_t off, const char *why) {   // the function around a
     g_out.fn[g_out.n++] = first; g_out.words += n;
     LOG("rules: code main+%#llx, %d instructions%s (%s)", (unsigned long long)first, n, whole == 2 ? ", a part of it" : whole ? "" : ", around the place", why); words_out(s, e);
 }
-typedef struct { uint32_t number; int n; } calls_t;
+typedef struct { uint32_t number; int n; uint64_t at[8]; } calls_t;
 static void call_hit(void *ctx, uint64_t off) {
-    calls_t *c = ctx; uint64_t s = 0, e = 0; if (c->n++ >= 60) return;
+    calls_t *c = ctx; uint64_t s = 0, e = 0; if (c->n < 8) c->at[c->n] = off; if (c->n++ >= 60) return;
     int fn = cf_fn(&g_code, off, &s, &e); uint64_t lo = off > 40 ? off - 40 : 0, hi = off + 88 < g_main->text_end ? off + 88 : g_main->text_end; if (fn && lo < s) lo = s; if (fn && hi > e) hi = e;
     LOG("rules: %u at main+%#llx, in the function at main+%#llx of %llu instructions", c->number, (unsigned long long)off, (unsigned long long)s, (unsigned long long)(e - s) / 4); words_out(lo, hi);
+}
+static uint64_t bl_to(uint64_t off) { uint32_t w = off + 4 <= g_main->text_end ? cf_u32(g_main->base + off) : 0; int64_t d = (int64_t)(int32_t)(w << 6) >> 4; return w >> 26 == 0x25 && (int64_t)off + d > 0 && (uint64_t)((int64_t)off + d) < g_main->text_end ? (uint64_t)((int64_t)off + d) : 0; }   // where a call at this place goes, 0: there is none
+static void use_hit(void *ctx, uint64_t off) {   // the function, and the first two it calls from there: what is reached is often handed on
+    int *n = ctx, to = 0; char why[64]; if (++*n > 80) return;
+    snprintf(why, sizeof why, "at main+%#llx it reaches that far", (unsigned long long)off); code_out(off, why); snprintf(why, sizeof why, "called at main+%#llx and on", (unsigned long long)off);
+    for (uint64_t o = off; o < off + 80 && to < 2; o += 4) { uint64_t t = bl_to(o); if (t) { code_out(t, why); to++; } }
 }
 void rl_code(const ru_set *s) {
     for (int i = 0; i < s->nask; i++) {
         const ru_ask *a = &s->ask[i]; if (!g_main || a->what == RU_MEMORY) continue;
         if (a->what == RU_CODE) { if (a->v[0] < g_main->text_end) code_out(a->v[0], "asked for"); else LOG("rules: line %d: main's code ends at %#llx", a->line, (unsigned long long)g_main->text_end); continue; }
-        calls_t c = {(uint32_t)a->v[0], 0}; int n = cf_calls(&g_code, 0, g_main->text_end, c.number, call_hit, &c); LOG("rules: the game's code hands the number %u to a call, or compares with it, in %d places%s", c.number, n, n > 60 ? ": the first 60 above" : n ? ": above" : "");
+        if (a->what == RU_USES) { int k = 0, n = cf_uses(&g_code, 0, g_main->text_end, (uint32_t)a->v[0], use_hit, &k); LOG("rules: the game's code reaches %#llx into an object in %d places%s", (unsigned long long)a->v[0], n, n > 80 ? ": the first 80 above" : n ? ": above" : ""); continue; }
+        calls_t c = {(uint32_t)a->v[0], 0, {0}}; int n = cf_calls(&g_code, 0, g_main->text_end, c.number, call_hit, &c); LOG("rules: the game's code hands the number %u to a call, or compares with it, in %d places%s", c.number, n, n > 60 ? ": the first 60 above" : n ? ": above" : "");
+        for (int k = 0; k < n && n <= 8; k++) code_out(c.at[k], "of those places");
     }
 }
 

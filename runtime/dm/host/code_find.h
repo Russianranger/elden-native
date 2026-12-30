@@ -48,3 +48,20 @@ static int cf_calls(const cf_code *c, uint64_t lo, uint64_t hi, uint32_t number,
     }
     return n;
 }
+
+// Every place in [lo, hi) that reaches this far into an object: the number put together in a register (mov, movk), or added to an address in two steps, the second one often part of a read or a
+// write (add xD, xN, #its upper part, lsl #12; ldr ..., [xD, #the rest]). hit(place) of the first instruction. Returns how many
+static int cf_uses(const cf_code *c, uint64_t lo, uint64_t hi, uint32_t number, void (*hit)(void *ctx, uint64_t off), void *ctx) {
+    int n = 0; if (hi > c->text) hi = c->text;
+    const uint32_t low = number & 0xffff, high = number >> 16, page = number >> 12, rest = number & 0xfff;
+    for (uint64_t o = lo & ~3ull; o + 4 <= hi; o += 4) {
+        uint32_t w = cf_u32(c->img + o), r = w & 31; int mov = (w & 0x7fffffe0) == (0x52800000 | low << 5), add = page && page < 4096 && (w & 0xfffffc00 & ~0x3e0u) == (0x91400000 | page << 10), yes = (mov && !high) || (add && !rest);
+        for (uint64_t k = o + 4; (mov || add) && !yes && k + 4 <= hi && k <= o + 32; k += 4) {
+            uint32_t v = cf_u32(c->img + k), size = v >> 30; if ((v >> 26 & 1) && (v >> 23 & 1)) size = 4;   // (a register of 128 bits)
+            if (mov) yes = (v & 0x7fffffff) == (0x72a00000 | high << 5 | r);
+            else yes = (v >> 5 & 31) == r && (((v & 0x3b000000) == 0x39000000 && (v >> 10 & 0xfff) << size == rest) || (v & 0xfffffc00 & ~0x3e0u) == (0x91000000 | rest << 10));
+        }
+        if (yes) { n++; hit(ctx, o); }
+    }
+    return n;
+}

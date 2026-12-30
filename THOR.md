@@ -1,10 +1,14 @@
 # Testing on an AYN Thor
 
-What 0.30.2 fixed has been confirmed by a run on an AYN Thor, and so has the sleeping frame wait of 0.30.3 and the engine for our own rules of 0.30.4. What 0.30.5 adds has been checked on a PC only: it compiles, its logic passes unit tests, and the parts beside the game ran against a made-up game in an emulated process. These notes say how to tell whether each part works on the device.
+What 0.30.2 fixed has been confirmed by a run on an AYN Thor, and so has the sleeping frame wait of 0.30.3 and the engine for our own rules of 0.30.4. What 0.30.5 and 0.31.0 add has been checked on a PC only: it compiles, its logic passes unit tests, and the parts beside the game ran against a made-up game in an emulated process. These notes say how to tell whether each part works on the device.
 
 Compare one change at a time: the same spot, camera still, native frames (frame generation off), a minute each, in the order off, on, on, off, so that a warming device does not favour one side. The logs are in `Android/data/dev.eldennative.android.thor/files/logs`.
 
-## What is new in 0.30.5 (branch `overhaul`)
+## What is new in 0.31.0 (branch `overhaul`)
+
+The engine for our own rules can do more: several groups of spirits at the same time, foes that rise again, our own names and descriptions, and values taken from other rows of the game's tables. How it works is in [rules.md](runtime/docs/reference/rules.md). Without a mod that uses it, nothing changes.
+
+## What is new in 0.30.5
 
 | Change | What to expect | What the log says | How to turn it off |
 | --- | --- | --- | --- |
@@ -26,6 +30,36 @@ Both switches are under **Performance → Advanced → Advanced switches**. In p
 
 The aim is an overhaul of our own: FP that comes back over time, a necromancer whose undead stay and fight, and what we add after that. None of it comes from another mod. What makes it possible is a mod that is one small text file of rules ([rules.md](runtime/docs/reference/rules.md)). **Performance → Game → Mods → Import mod** takes the `.zip`. A newer version of the same rules replaces the older one.
 
+### The necromancer, first test (0.31.0)
+
+[necromancer](runtime/dm/games/0400F5802371E000/rules/necromancer/rules.txt) contains everything of First steps. Where both are on, First steps is left out. Kale at the Church of Elleh has all of it for nothing, and nothing needs any stats. The spells take the places of others:
+
+| Spell | FP | What it does | Was |
+| --- | --- | --- | --- |
+| Shambling Horde | 22 | Seven weak corpses | Briars of Punishment |
+| Bone Archers | 18 | Four skeletons with crossbows | Briars of Sin |
+| Barrow Guard | 18 | Four skeletons with spears | Tibia's Summons |
+| Grave Champions | 30 | Two headless knights. For sale once the Deathroot is taken from Kale: this is how things found in the world will open spells later | Great Oracular Bubble |
+| Last Offering | 9 | The weakest of your dead falls, and ghostflame bursts around you | Scholar's Shield |
+| Rise | 14 | The last enemy killed by you or your dead gets up on your side, with less life | Lucidity |
+| Pact of the Grave | 15 | For 90 seconds: with your dead out 30 percent more damage dealt and 25 percent more taken, alone 10 percent less dealt and 20 percent less taken | Scholar's Armament |
+
+- The groups can be out together. The same spell again replaces its group. More than 20 at a time are not allowed: the weakest fall.
+- **The price:** while any of them are out, 15 percent less HP, FP and stamina.
+- Each of them that falls gives 4 percent of your HP back. All of them lose a point of HP now and then, so they do not stay forever.
+- **Gravebound Knot** (a talisman, was Prince of Death's Pustule): while they are out you take a fifth less damage, and they lose HP for it.
+- **Death blight and madness** build up on every enemy and boss, slowly on those who were immune. A full death blight takes a quarter of the life instead of all of it. This holds for you as well. Fia's Mist is there to try it.
+- Memory Stones are there to make room for the spells.
+
+What is not certain, in this order:
+
+1. Whether the first group comes. If the game does not take the call from the spell, the host writes it where the game keeps it, after a few seconds at the most.
+2. Whether several groups can be out. This rests on that second way alone.
+3. Whether the archers use their crossbows, and whether a foe that rose fights for you.
+4. How many of them the Thor can carry. Each one costs time of the game's main thread, so expect fewer frames with all of them out.
+
+The log says for each of these what happened. **It holds pieces of the game's code. Do not post it in public.**
+
 ### The first test (0.30.4)
 
 - The rules reached the game: 345 tables found 11 seconds after the start, 1139 values changed.
@@ -33,6 +67,8 @@ The aim is an overhaul of our own: FP that comes back over time, a necromancer w
 - **Tibia's Summons raised no skeletons.** It was cast three times, and each cast cost our 15 FP, so the game knew our version of the spell. The game itself then refused to summon. It does so unless the character is marked as near a summoning stone, and from all that is known it only gives that mark to someone who has the Spirit Calling Bell. A new character does not have it yet, and our test did not provide it. This is the most likely cause, not a proven one.
 
 ### The second test (0.30.5)
+
+Only needed where the necromancer's first spell calls nobody: this one tells what the game asks for.
 
 [first-steps](runtime/dm/games/0400F5802371E000/rules/first-steps/rules.txt), the new version. The spell is meant to work without the bell: it brings the mark of a summoning stone with it, the staff gives that mark while it is held, and buying the spell switches on what getting the bell switches on. Hold the staff and cast after each of these steps, in this order, until two skeletons come that stay and fight:
 
@@ -47,7 +83,7 @@ The Glintstone Staff is in the place of the torch (100 runes); neither it nor th
 
 - If it fails again, the log now shows why: the effects on the character at each cast, and which part of the game's code decides about summoning. **Such a log holds pieces of the game's code. Do not post it in public.**
 - With a mod on, the game uses the mods' own save (a copy of yours). Your save is not touched, and without the mod the game is as it was.
-- Known limits: one group at a time, and the skeletons go when the summoning stone they belong to is unloaded, which happens on long rides. Both are rules in the game's code, not in its tables.
+- Known limits of this one: one group at a time, and the skeletons go when the summoning stone they belong to is unloaded, which happens on long rides. Both are rules in the game's code, not in its tables.
 
 ## What the third and fourth run showed
 

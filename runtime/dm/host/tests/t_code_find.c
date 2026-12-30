@@ -32,5 +32,12 @@ int main(void) {
     w32(0x540, 0x52878401); w32(0x544, 0x94000001); w32(0x580, 0x52878401); w32(0x584, 0x72a00081); w32(0x588, 0x94000001);
     ngot = 0; assert(cf_calls(&c, 0, TEXT, 212000, hit, NULL) == 1 && got[0] == 0x500);
     ngot = 0; assert(cf_calls(&c, 0, TEXT, 0x3c20, hit, NULL) == 1 && got[0] == 0x540);
+    // 0x1ebc0 bytes into an object, in one register or in two steps; other places, another base, and too late are not
+    w32(0x700, 0x529d7808); w32(0x704, 0xaa1303e0); w32(0x708, 0x72a00028); w32(0x70c, 0xf8686a60);   // mov w8, #0xebc0; movk w8, #1, lsl #16; ldr x0, [x19, x8]
+    w32(0x740, 0x91407a68); w32(0x744, 0xf945e100); w32(0x780, 0x91407a68); w32(0x784, 0xb90bc101);   // add x8, x19, #0x1e, lsl #12; ldr x0, [x8, #0xbc0]; the same with str w1
+    w32(0x7c0, 0x91407a68); w32(0x7c4, 0x912f0109); w32(0x800, 0x91407a68); w32(0x804, 0x3dc2f100);   // add x9, x8, #0xbc0; ldr q0, [x8, #0xbc0]
+    w32(0x840, 0x91407a68); w32(0x844, 0xf945e500); w32(0x848, 0xf945e120); w32(0x880, 0x91407e68); w32(0x884, 0xf945e100); w32(0x8c0, 0x91407a68); w32(0x8e4, 0xf945e100);
+    ngot = 0; assert(cf_uses(&c, 0, TEXT, 0x1ebc0, hit, NULL) == 5 && got[0] == 0x700 && got[1] == 0x740 && got[2] == 0x780 && got[3] == 0x7c0 && got[4] == 0x800);
+    ngot = 0; assert(cf_uses(&c, 0x704, 0x7c0, 0x1ebc0, hit, NULL) == 2 && cf_uses(&c, 0, TEXT, 0x1e000, hit, NULL) == 6);
     puts("code_find: ok"); return 0;
 }

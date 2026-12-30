@@ -18,10 +18,10 @@ void svc_guest_range(uint8_t **base, size_t *size);   // hle_svc.c, both
 int dm_guest_as_contains(uintptr_t a);
 
 enum { R_TABLES = 512, R_PIECE = 1 << 20, R_PAGES = 16384, R_MODS = 8, R_INSTS = 64, R_CELLS = 16384, R_BARE_S = 60, R_GIVE_UP_S = 180 };
-typedef struct { pt_table t[R_TABLES]; int n, over, bad; uint64_t bytes, lo, hi; } look_t;
+typedef struct { pt_table t[R_TABLES]; int n, over, bad; uint64_t bytes; } look_t;
 static look_t g_look; static uint8_t g_piece[R_PIECE], g_core[R_PAGES], g_room[24 << 10];
 static ru_inst g_x[R_INSTS]; static int g_nx;   // the tables rules name, as the game has them now
-static ru_op g_ops[R_MODS][RU_OPS]; static ru_ask g_asks[R_MODS][RU_ASKS]; static ru_turn g_turns[R_MODS][RU_TURNS]; static ru_set g_set[R_MODS]; static int g_nset; static uint8_t g_need[RU_TABLES];
+static ru_op g_ops[R_MODS][RU_OPS]; static ru_ask g_asks[R_MODS][RU_ASKS]; static ru_turn g_turns[R_MODS][RU_TURNS]; static ru_text g_texts[R_MODS][RU_TEXTS]; static char g_words[R_MODS][RU_WORDS]; static ru_set g_set[R_MODS]; static int g_nset; static uint8_t g_need[RU_TABLES];
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 static int r_read(void *ctx, uint64_t a, void *out, size_t n) { (void)ctx; return plat_mem_read(a, out, n); }
 static int r_write(void *ctx, uint64_t a, const void *b, size_t n) {
@@ -35,10 +35,9 @@ static void r_say(void *ctx, const char *text) { (void)ctx; LOG("rules: %s", tex
 
 // ---------- Finding the tables ----------
 static void look_hit(void *ctx, const pt_table *t) { look_t *l = ctx; if (l->n < R_TABLES) l->t[l->n++] = *t; else l->over++; }
-static void look_flush(look_t *l) { if (l->hi > l->lo) { l->bad += pt_scan(&k_mem, l->lo, l->hi, g_piece, R_PIECE, look_hit, l); l->bytes += l->hi - l->lo; } l->lo = l->hi = 0; }
-static void look_run(look_t *l, uint64_t lo, uint64_t hi) { if (lo != l->hi) { look_flush(l); l->lo = lo; } l->hi = hi; }   // pages that follow on are one run: a table may start at the end of one
-static void look(look_t *l) {
-    uint8_t *as = NULL; size_t size = 0, pg = plat_page_size(); char line[512]; svc_guest_range(&as, &size); memset(l, 0, sizeof *l);
+// Every run of pages the game has written, in private mappings: pages that follow on are one run, as what is looked for may start at the end of one
+void rules_walk(void (*run)(void *ctx, uint64_t lo, uint64_t hi), void *ctx) {
+    uint8_t *as = NULL; size_t size = 0, pg = plat_page_size(); char line[512]; uint64_t from = 0, to = 0; svc_guest_range(&as, &size);
     FILE *f = fopen("/proc/self/maps", "re"); if (!f || !as) { if (f) fclose(f); return; }
     while (fgets(line, sizeof line, f)) {
         unsigned long long a, b; char perm[5] = ""; uint64_t lo = (uint64_t)(uintptr_t)as, hi = lo + size;
@@ -46,11 +45,18 @@ static void look(look_t *l) {
         if (a < lo) a = lo; if (b > hi) b = hi;
         for (uint64_t p = a, n; p < b; p += n) {
             n = b - p < R_PAGES * pg ? b - p : R_PAGES * pg; if (mincore((void *)(uintptr_t)p, (size_t)n, g_core)) continue;
-            for (uint64_t i = 0, j; i * pg < n; i = j) { for (j = i; j * pg < n && (g_core[j] & 1) == (g_core[i] & 1); ) j++; if (g_core[i] & 1) look_run(l, p + i * pg, p + j * pg); }
+            for (uint64_t i = 0, j; i * pg < n; i = j) {
+                for (j = i; j * pg < n && (g_core[j] & 1) == (g_core[i] & 1); ) j++;
+                if (!(g_core[i] & 1)) continue;
+                if (p + i * pg != to) { if (to > from) run(ctx, from, to); from = p + i * pg; }
+                to = p + j * pg;
+            }
         }
     }
-    fclose(f); look_flush(l);
+    fclose(f); if (to > from) run(ctx, from, to);
 }
+static void look_run(void *ctx, uint64_t lo, uint64_t hi) { look_t *l = ctx; l->bad += pt_scan(&k_mem, lo, hi, g_piece, R_PIECE, look_hit, l); l->bytes += hi - lo; }
+static void look(look_t *l) { memset(l, 0, sizeof *l); rules_walk(look_run, l); }
 // The tables the rules name, among all found: 1 when each is there. A table with the game's list behind it is one its look-ups read. Without any such, bare_too takes the only one of its
 // type: not at first, as it may be what the game is still unpacking its tables from. A table that was known already keeps what is known about it. What is there twice is sorted out
 // afterwards (one_each)
@@ -134,12 +140,17 @@ static void read_mods(void) {   // each folder's rules.txt; the first folder of 
     char *text = malloc(RU_FILE); if (!text) return;
     while (n--) {
         char path[640]; snprintf(path, sizeof path, "%s/rules.txt", dir[n]); FILE *f = fopen(path, "re"); if (!f) continue;
-        size_t k = fread(text, 1, RU_FILE, f); fclose(f); ru_set *s = &g_set[g_nset]; s->op = g_ops[g_nset]; s->ask = g_asks[g_nset]; s->turn = g_turns[g_nset]; s->say = r_say; const char *mod = strrchr(dir[n], '/');
+        size_t k = fread(text, 1, RU_FILE, f); fclose(f); ru_set *s = &g_set[g_nset]; s->op = g_ops[g_nset]; s->ask = g_asks[g_nset]; s->turn = g_turns[g_nset]; s->text = g_texts[g_nset]; s->words = g_words[g_nset]; s->say = r_say; const char *mod = strrchr(dir[n], '/');
         LOG("rules: %s: %zu bytes of rules", mod ? mod + 1 : dir[n], k);
         if (ru_parse(s, text, k)) { if (!s->name[0]) snprintf(s->name, sizeof s->name, "%s", mod ? mod + 1 : dir[n]); g_nset++; } else LOG("[RED] rules: this file is left out");
     }
     free(text);
-    for (int i = 0; i < g_nset; i++) { for (int k = 0; k < g_set[i].n; k++) g_need[g_set[i].op[k].table] = 1; if (g_set[i].effects) g_need[ru_table_at("SpEffectParam", 13)] = 1; }
+    for (int i = 0; i < g_nset; i++) for (int k = 0; k < g_nset; k++) if (k != i && g_set[k].replaces[0] && !strcmp(g_set[k].replaces, g_set[i].name)) { LOG("rules: %s is left out: %s is on, which replaces it", g_set[i].name, g_set[k].name); g_nset--; for (int j = i; j < g_nset; j++) g_set[j] = g_set[j + 1]; i = -1; break; }
+    for (int i = 0; i < g_nset; i++) {   // the tables they are about
+        const ru_set *q = &g_set[i]; for (int k = 0; k < q->n; k++) { g_need[q->op[k].table] = 1; if (q->op[k].from) g_need[q->op[k].from - 1] = 1; }
+        for (int k = 0; k < q->ntext; k++) g_need[q->text[k].table] = 1;
+        if (q->effects) g_need[ru_table_at("SpEffectParam", 13)] = 1;
+    }
 }
 static int apply_mods(int again) {   // into the tables that do not have them
     int all = 0, bad;
@@ -211,10 +222,12 @@ static void turns_begin(double t) {
 }
 
 // ---------- The tables move ----------
-// Ten times a second: are the rules still in the tables the game reads? What has been set back or is somewhere else now gets them again
+// Ten times a second: are the rules still in the tables the game reads? What has been set back or is somewhere else now gets them again. While no player is there (hurry) the places where the
+// game keeps the tables' addresses are looked at a hundred times a second: a world that is loaded is made from the tables, and what it has made of them by then stays
 static struct { double next, since, again; int tries, looks; } g_mv;
-static void tables_step(double t, double t0, int bare) {
-    if (t < g_mv.next) return;
+static int moved(void) { uint64_t at; for (int i = 0; i < g_nx; i++) if (g_x[i].holder && !plat_mem_read(g_x[i].holder, &at, 8) && at != g_x[i].t.at) return 1; return 0; }
+static void tables_step(double t, double t0, int bare, int hurry) {
+    if (t < g_mv.next && !(hurry && !g_mv.since && moved())) return;
     int back = 0, lost = 0, loose = 0; g_mv.next = t + 0.1; rl_pages_open();
     for (int i = 0; i < g_nx; i++) {
         ru_inst *x = &g_x[i]; uint64_t at = 0; pt_table q; int gone; loose |= g_held[x->name] && !x->holder;
@@ -225,29 +238,30 @@ static void tables_step(double t, double t0, int bare) {
             x->set = 0; if (gone == 1) back++; else lost++;
         }
     }
-    if (loose && !lost && t > g_mv.again) { lost = 1; g_mv.again = t + (g_mv.looks++ < 40 ? 1.5 : 30); }   // whole still, but no longer what the game holds: the new ones are on their way
+    if (loose && !lost && t > g_mv.again) { lost = 1; g_mv.again = t + (g_mv.looks++ < 60 ? hurry ? 0.3 : 1.5 : 30); }   // whole still, but no longer what the game holds: the new ones are on their way
     if (!back && !lost) return;
     if (!g_mv.since) g_mv.since = t;
     if (lost) {
-        look(&g_look); if (!look_pick(&g_look, bare, 0)) { g_mv.next = t + (++g_mv.tries < 120 ? 0.5 : 10); if (g_mv.tries == 120) LOG("[RED] rules: some of the game's tables are gone from its memory and have not come back: looked for more seldom now"); if (!back) { rl_tables(NULL, 0, g_x, g_nx); return; } }
+        look(&g_look); if (!look_pick(&g_look, bare, 0)) { g_mv.next = t + (++g_mv.tries < 120 ? hurry ? 0.1 : 0.5 : 10); if (g_mv.tries == 120) LOG("[RED] rules: some of the game's tables are gone from its memory and have not come back: looked for more seldom now"); if (!back) { rl_tables(NULL, 0, g_x, g_nx); return; } }
         else { holders(0); one_each(0); g_mv.tries = 0; }
         back = 0; for (int i = 0; i < g_nx; i++) back += !g_x[i].set; if (!back) return;
     }
     int turn = g_tn.on; if (turn) ru_back(&k_rw, g_x, g_nx, &g_tn.u);
     int n = apply_mods(1); if (turn) { int failed; ru_apply(g_tn.s, &k_rw, g_x, g_nx, g_tn.k / 2 + 1, &g_tn.u, &failed); }
     if (n) LOG("rules: %.1f s after the start the game has %s: %d value%s changed once more, %.2f s after it was seen", t - t0, lost ? "unpacked its tables again" : "set tables back or moved them", n, n == 1 ? "" : "s", now_s() - g_mv.since);
-    g_mv.since = 0; rl_tables(g_set, g_nset, g_x, g_nx);
+    g_mv.since = 0; rl_tables(g_set, g_nset, g_x, g_nx); rs_tables(&k_rw, g_x, g_nx);
 }
 
 // ---------- The player ----------
-// Where the player's numbers are, by the main build they were found in: a pointer in main, then one more at each step from the object reached; HP and FP are each the value now and the
-// most it can be, 32 bits both. The object after the first step is the player's character
-static const struct { const char *build; uint64_t at; uint32_t step[3], hp, fp; } k_player[] = {
-    {"ae47a0f46afa8322153bc8541855a908", 0x4623660, {0x1eb90, 0x190, 0}, 0x160, 0x170},   // ELDEN RING Tarnished Edition 1.0.1: as its built-in cheats have them (dm/games/0400F5802371E000/cheats)
+// Where the player's numbers are, by the main build they were found in: a pointer in main to the object with every character, then one more at each step from the object reached; HP and FP are
+// each the value now and the most it can be, 32 bits both. The object after the first step is the player's character. form: where the rest is (summons.h)
+static const struct { const char *build; uint64_t at; uint32_t step[3], hp, fp; sm_form form; } k_player[] = {
+    {"ae47a0f46afa8322153bc8541855a908", 0x4623660, {0x1eb90, 0x190, 0}, 0x160, 0x170,   // ELDEN RING Tarnished Edition 1.0.1: as its built-in cheats have them (dm/games/0400F5802371E000/cheats)
+     {.player = 0x1eb90, .caller = 0x1ebc0, .handle = 8, .row = 0x60, .team = 0x6c, .effects = 0x178, .hit_by = 0x180, .parts = 0x190, .hp = 0x160, .mover = 0x68, .spot = 0x70}},
 };
-static int player(int row, uint64_t main_base, int32_t hp[2], int32_t fp[2], uint64_t *fp_at, uint64_t *who) {   // 1: a living character's numbers
-    uint64_t p = 0; *who = 0; if (plat_mem_read(main_base + k_player[row].at, &p, 8)) return 0;
-    for (int i = 0; i < 3; i++) { if (!p || !dm_guest_as_contains((uintptr_t)p) || plat_mem_read(p + k_player[row].step[i], &p, 8)) return 0; if (!i) *who = p; }
+static int player(int row, uint64_t main_base, int32_t hp[2], int32_t fp[2], uint64_t *fp_at, uint64_t who[2]) {   // 1: a living character's numbers. who: the object with every character, the player's
+    uint64_t p = 0; who[0] = who[1] = 0; hp[0] = hp[1] = 0; if (plat_mem_read(main_base + k_player[row].at, &p, 8)) return 0;
+    for (int i = 0; i < 3; i++) { if (!i) who[0] = p; if (!p || !dm_guest_as_contains((uintptr_t)p) || plat_mem_read(p + k_player[row].step[i], &p, 8)) return 0; if (!i) who[1] = p; }
     if (!p || !dm_guest_as_contains((uintptr_t)p) || plat_mem_read(p + k_player[row].hp, hp, 8) || plat_mem_read(p + k_player[row].fp, fp, 8)) return 0;
     *fp_at = p + k_player[row].fp;
     return hp[1] > 0 && hp[1] < 1000000 && hp[0] > 0 && hp[0] <= hp[1] && fp[1] > 0 && fp[1] < 100000 && fp[0] >= 0 && fp[0] <= fp[1];
@@ -262,31 +276,33 @@ static void *rules_run(void *arg) {
         if (row < 0) return NULL;
         memset(g_need, 1, sizeof g_need); sleep(30); double a = now_s(); look(&g_look); double b = now_s(); if (g_look.n) { look_pick(&g_look, 1, 1); look_log(&g_look, b - t0, b - a, 0); } return NULL;
     }
-    int wanted = 0; for (int i = 0; i < RU_TABLES; i++) wanted += g_need[i];
+    rs_open(g_set, g_nset, row < 0 ? NULL : &k_player[row].form); rs_need(g_need); int wanted = 0; for (int i = 0; i < RU_TABLES; i++) wanted += g_need[i];
     for (int was = -1; wanted && !ready; ) {   // done when each is there and no more have come since the look before, or nothing has come for a while
         sleep(1); double a = now_s(); look(&g_look); double b = now_s(); bare = b - t0 > R_BARE_S; int all = look_pick(&g_look, bare, 0), same = g_look.n == was, late = b - t0 > R_GIVE_UP_S;
         if (same && (all || late)) { look_pick(&g_look, bare, 1); ready = g_nx > 0; look_log(&g_look, b - t0, b - a, every); if (!ready) { LOG("[RED] rules: none of the tables was found: no rule for them applies"); break; } }
         was = g_look.n; if (!g_look.n) sleep(1);
     }
-    if (ready) { holders(pointers); one_each(1); for (int i = 0; i < g_nset; i++) ru_show(&g_set[i], &k_mem, g_x, g_nx); apply_mods(0); rl_tables(g_set, g_nset, g_x, g_nx); }
+    if (ready) { holders(pointers); one_each(1); for (int i = 0; i < g_nset; i++) ru_show(&g_set[i], &k_mem, g_x, g_nx); rs_before(&k_rw, g_x, g_nx); apply_mods(0); rl_tables(g_set, g_nset, g_x, g_nx); rs_tables(&k_rw, g_x, g_nx); }
     if (code) for (int i = 0; i < g_nset; i++) rl_code(&g_set[i]);
-    double regen = 0, wait = 0, last = now_s(), said = 0, came = 0, begin = 25; int turns = 0; for (int i = 0; i < g_nset; i++) { if (g_set[i].fp_regen > 0) { regen = g_set[i].fp_regen; wait = g_set[i].fp_wait; } if (g_set[i].nturn) { turns = 1; begin = g_set[i].begin; } }
+    double regen = 0, wait = 0, last = now_s(), said = 0, came = 0, came_at = 0, begin = 25; int turns = 0; for (int i = 0; i < g_nset; i++) { if (g_set[i].fp_regen > 0) { regen = g_set[i].fp_regen; wait = g_set[i].fp_wait; } if (g_set[i].nturn) { turns = 1; begin = g_set[i].begin; } }
     if ((regen > 0 || turns) && row < 0) LOG("[RED] rules: where the player's numbers are is not known for this version of the game: FP does not come back over time, and no turns are taken");
     if (regen > 0 && row >= 0) LOG("rules: FP comes back: %g percent of the bar a second%s", regen, wait > 0 ? ", after a pause when it is spent" : "");
     if (!ready && row < 0) return NULL;
-    ru_fp fp = {0}; long given = 0; int seen = 0, falls = 0; int32_t h[2] = {0}, f[2] = {0};   // h, f: the last numbers of a living character
+    ru_fp fp = {0}; long given = 0; int seen = 0, falls = 0, away = 1; int32_t h[2] = {0}, f[2] = {0};   // h, f: the last numbers of a living character
     for (;;) {
-        usleep(rl_busy() ? 20000 : 100000); double t = now_s(); int32_t hp[2], now[2]; uint64_t at, who = 0; int there = row >= 0 && player(row, base, hp, now, &at, &who);
-        if (ready) tables_step(t, t0, bare);
+        usleep(away && ready ? 10000 : rl_busy() || rs_on() ? 20000 : 100000); double t = now_s(); int32_t hp[2] = {0}, now[2]; uint64_t at, who[2] = {0}; int there = row >= 0 && player(row, base, hp, now, &at, who);
+        if (ready) tables_step(t, t0, bare, away);
+        away = !who[1];
         if (there) {
-            if (seen && f[1] == now[1] && now[0] < f[0] && falls < 12) { char why[48]; falls++; snprintf(why, sizeof why, "%d FP spent", f[0] - now[0]); LOG("rules: %.1f s: %s, %d of %d left%s", t - t0, why, now[0], now[1], falls == 12 ? " (not said again)" : ""); rl_moment(g_set, g_nset, t - t0, who, why); }
+            if (seen && f[1] == now[1] && now[0] < f[0] && falls < 12) { char why[48]; falls++; snprintf(why, sizeof why, "%d FP spent", f[0] - now[0]); LOG("rules: %.1f s: %s, %d of %d left%s", t - t0, why, now[0], now[1], falls == 12 ? " (not said again)" : ""); rl_moment(g_set, g_nset, t - t0, who[1], why); }
             memcpy(h, hp, sizeof h); memcpy(f, now, sizeof f);
-            if (!seen) { seen = 1; came = said = t; LOG("rules: the player %.0f s after the start: HP %d of %d, FP %d of %d", t - t0, h[0], h[1], f[0], f[1]); }
+            if (!seen) { seen = 1; came = came_at = said = t; LOG("rules: the player %.0f s after the start: HP %d of %d, FP %d of %d", t - t0, h[0], h[1], f[0], f[1]); }
             int32_t add = ru_fp_step(&fp, regen, wait, f[0], f[1], t - last); if (add > 0) { if (dm_guest_heap_swap32(at, (uint32_t)f[0], (uint32_t)(f[0] + add))) { given += add; f[0] += add; } else fp.last = f[0]; }   // (not when the game changed it in between)
         }
-        last = t; rl_step(t - t0, there ? who : 0);
+        last = t; rl_step(t - t0, there ? who[1] : 0); if (ready) rs_step(t - t0, who[0], who[1], hp);
+        if (ready && there && t - came_at > 3) rt_step(t, g_set, g_nset, &k_rw, g_x, g_nx, g_piece, R_PIECE);
         if (seen && regen > 0 && t - said > 300) { LOG("rules: %ld FP came back in %.0f s, HP %d of %d, FP %d of %d now", given, t - said, h[0], h[1], f[0], f[1]); said = t; given = 0; }
-        if (seen && came && t - came > begin) { came = 0; rl_moment(g_set, g_nset, t - t0, who, "in the world"); if (levels && !dm_er_quality_log(ru_quality)) LOG("rules: the game's picture settings are not where they are in the version known here"); if (turns) turns_begin(t); }
+        if (seen && came && t - came > begin) { came = 0; rl_moment(g_set, g_nset, t - t0, who[1], "in the world"); if (levels && !dm_er_quality_log(ru_quality)) LOG("rules: the game's picture settings are not where they are in the version known here"); if (turns) turns_begin(t); }
         turns_step(t);
     }
     return NULL;

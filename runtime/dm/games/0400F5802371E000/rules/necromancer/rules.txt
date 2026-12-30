@@ -1,0 +1,494 @@
+rules 1
+name = Necromancer
+replaces = First steps
+# The dead as a way to play, first test (docs/reference/rules.md): four groups that can be out at the same time, a price while they are, a pact, a jewel, a sacrifice, foes that rise again, and a
+# curse that works on bosses. Kale at the Church of Elleh has all of it, for nothing and without demands on stats: how strong it is and where it is found comes later.
+# Names, numbers and texts are our own. What a line copies is the game's own row, in its memory: nothing of it is in this file.
+# The log of a run holds pieces of the game's code: it is for the one who works on this, not for the public.
+
+show calls 357                  # which of the game's code handles the effect that calls spirits, the mark of a stone in reach, the bell's event flag
+show calls 373
+show calls 60110
+show uses 0x1ebc0               # and which works with what calls them
+
+[player]
+fp_regen = 1                    # percent of the whole FP bar a second
+fp_regen_wait = 1.5
+show effects
+
+[summons]
+show
+most = 20                       # with a twenty-first the weakest falls
+call 7210 = 215000              # Shambling Horde
+call 7220 = 213000              # Bone Archers
+call 7230 = 212000              # Barrow Guard
+call 7240 = 258000              # Grave Champions
+rise 7250 = 23500000 141660000  # Rise: the last enemy killed takes this row, and this row of ways to act
+fall 1447000 = 0                # Last Offering: the weakest of them
+share 7260 = 25                 # Gravebound Knot: they lose a quarter of what the player loses, which is a fifth less (below)
+
+# ---- The groups. The first rows of each are the game's, the others lie unused in it ----
+[BuddyParam 21500000]           # seven Putrid Corpses: slow and weak. Not around a stone, as the game has it, but around the caster
+appearOnAroundSekihi = 0
+disablePCTargetShare = 0
+pcFollowType = 0
+x_offset = -2.6
+z_offset = 0.8
+y_angle = 0
+[BuddyParam 21500001]
+copy = 21500000
+x_offset = 2.6
+[BuddyParam 21500002]
+copy = 21500000
+x_offset = -1.4
+z_offset = 2
+[BuddyParam 21500003]
+copy = 21500000
+x_offset = 1.4
+z_offset = 2
+[BuddyParam 30500000]
+copy = 21500000
+x_offset = 0
+z_offset = 3
+[BuddyParam 30500001]
+copy = 21500000
+x_offset = -2
+z_offset = -1.2
+[BuddyParam 30500002]
+copy = 21500000
+x_offset = 2
+z_offset = -1.2
+[BuddyParam 21300000]           # four skeletons with crossbows, behind the caster
+x_offset = -1.2
+z_offset = -2.4
+y_angle = 0
+[BuddyParam 30500003]           # (the fourth of the same unused group: it moves along, and nobody comes for it)
+copy = 21500000
+npcParamId = -1
+[BuddyParam 32700000]
+copy = 21300000
+x_offset = 1.2
+[BuddyParam 31800000]
+copy = 21300000
+x_offset = -3.2
+z_offset = -2
+[BuddyParam 32300000]
+copy = 21300000
+x_offset = 3.2
+z_offset = -2
+[BuddyParam 21200000]           # four skeletons with spears, in front
+x_offset = -1.1
+z_offset = 2.4
+y_angle = 0
+[BuddyParam 21200001]
+copy = 21200000
+x_offset = 1.1
+[BuddyParam 32400000]
+copy = 21200000
+x_offset = -3
+z_offset = 1.6
+[BuddyParam 32500000]
+copy = 21200000
+x_offset = 3
+z_offset = 1.6
+[BuddyParam 25800000]           # two headless knights
+x_offset = -1.8
+z_offset = 1.8
+y_angle = 0
+[BuddyParam 32600000]
+copy = 25800000
+x_offset = 1.8
+[BuddyParam 23500000]           # the one that rises: a stray until something was killed
+appearOnAroundSekihi = 0
+disablePCTargetShare = 0
+pcFollowType = 0
+x_offset = 0
+z_offset = 1.8
+dopingSpEffect_lv0-10 = 1448000
+
+[NpcParam 135004000]            # the curved swords become a crossbow: what the game changed from the one skeleton to the other
+difference = 35004000 35001000
+[NpcThinkParam 135004000]
+difference = 35004000 35001000
+[NpcParam 136610000]
+hp *= 0.6
+spEffectID31 = 1447001          # all of them wither
+[NpcParam 135000000]
+spEffectID31 = 1447001
+[NpcParam 135004000]
+spEffectID31 = 1447001
+[NpcParam 143551000]
+spEffectID31 = 1447001
+
+# ---- Effects of our own, in rows the game leaves unused and in those of three spells that make room ----
+[SpEffectParam 7210]            # what the spell puts on the caster: a stone is in reach, and the call for the group; behind it the bond with the dead
+copy = 212000                   # made of the call of another group, which does nothing but call
+stateInfo = 373
+effectEndurance = 1
+motionInterval = 60
+cycleOccurrenceSpEffectId = 215000
+replaceSpEffectId = 7270
+[SpEffectParam 7220]
+copy = 7210
+cycleOccurrenceSpEffectId = 213000
+[SpEffectParam 7230]
+copy = 7210
+cycleOccurrenceSpEffectId = 212000
+[SpEffectParam 7240]
+copy = 7210
+cycleOccurrenceSpEffectId = 258000
+[SpEffectParam 7250]
+copy = 7210
+cycleOccurrenceSpEffectId = 235000
+[SpEffectParam 7270]            # the bond: each of the dead that falls gives a little life back
+copy = 212000
+stateInfo = 475
+effectEndurance = -1
+motionInterval = 60
+spiritDeathSpEffectId = 7280
+[SpEffectParam 7280]
+copy = 212000
+stateInfo = 0
+motionInterval = 1
+changeHpRate = -4
+[SpEffectParam 1447001]         # withering: a point of HP now and then. It also takes the last one of those the host lets fall
+copy = 212000
+stateInfo = 0
+effectEndurance = -1
+motionInterval = 1.5
+changeHpPoint = 1
+[SpEffectParam 1448000]         # on the foe that has risen: one of the player's now, with less life, and nothing to be won from it
+copy = 1447001
+stateInfo = 454
+changeTeamType = 47
+maxHpRate = 0.6
+haveSoulRate = 0
+[SpEffectParam 1448001]         # the staff's: a stone is in reach
+copy = 212000
+stateInfo = 373
+effectEndurance = -1
+motionInterval = 60
+[SpEffectParam 1447000]         # Last Offering's mark on the caster
+copy = 212000
+stateInfo = 0
+effectEndurance = 1
+motionInterval = 60
+
+[SpEffectParam 102006]          # Pact of the Grave: alone, a fifth less harm and a tenth less strength
+copy = 212000
+stateInfo = 0
+spCategory = 20
+effectEndurance = 90
+motionInterval = 600
+cycleOccurrenceSpEffectId = 1446000
+iconId = row 1605000
+wepParamChange = 0
+magParamChange = 1
+miracleParamChange = 1
+physicsAttackRate = 0.9
+magicAttackRate = 0.9
+fireAttackRate = 0.9
+thunderAttackRate = 0.9
+darkAttackRate = 0.9
+slashDamageCutRate = 0.8
+blowDamageCutRate = 0.8
+thrustDamageCutRate = 0.8
+neutralDamageCutRate = 0.8
+magicDamageCutRate = 0.8
+fireDamageCutRate = 0.8
+thunderDamageCutRate = 0.8
+darkDamageCutRate = 0.8
+[SpEffectParam 1446000]         # and on top of that, while the dead are out: with both, 30 percent more strength and 25 percent more harm
+copy = 102006
+cycleOccurrenceSpEffectId = -1
+invocationConditionsStateChange1 = 411
+iconId = -1
+vfxId = row 1605000
+physicsAttackRate = 1.445
+magicAttackRate = 1.445
+fireAttackRate = 1.445
+thunderAttackRate = 1.445
+darkAttackRate = 1.445
+slashDamageCutRate = 1.5625
+blowDamageCutRate = 1.5625
+thrustDamageCutRate = 1.5625
+neutralDamageCutRate = 1.5625
+magicDamageCutRate = 1.5625
+fireDamageCutRate = 1.5625
+thunderDamageCutRate = 1.5625
+darkDamageCutRate = 1.5625
+[SpEffectParam 7260]            # Gravebound Knot: a fifth less harm while the dead are out
+copy = 212000
+stateInfo = 0
+effectEndurance = -1
+motionInterval = 60
+invocationConditionsStateChange1 = 411
+slashDamageCutRate = 0.8
+blowDamageCutRate = 0.8
+thrustDamageCutRate = 0.8
+neutralDamageCutRate = 0.8
+magicDamageCutRate = 0.8
+fireDamageCutRate = 0.8
+thunderDamageCutRate = 0.8
+darkDamageCutRate = 0.8
+
+[SpEffectParam 9540]            # the price: what the game puts on the player while spirits are out
+maxHpRate = 0.85
+maxMpRate = 0.85
+maxStaminaRate = 0.85
+isMaxHpExpression = 1
+
+# ---- The curse and madness work on everyone, slowly on bosses. The curse takes a quarter of the life instead of all of it ----
+[SpEffectParam 90030]
+disableCurse = 0
+[SpEffectParam 90060]
+disableMadness = 0
+[NpcParam *]
+resist_curse <= 600
+resist_madness <= 600
+[SpEffectParam 70]
+stateInfo = 0
+effectEndurance = 3
+motionInterval = 60
+changeHpRate = 25
+[Magic 5020]                    # Fia's Mist, for the test without its demands
+mp = 16
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+
+# ---- The spells: Tibia's Summons is the pattern, the others take the places of spells a necromancer can do without ----
+[Magic 5030]                    # Barrow Guard
+mp = 18
+stamina = 15
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+refCategory1 = 2                # 0 an attack, 1 a projectile, 2 an effect on the caster
+refId1 = 7230
+refId2-10 = -1
+[Magic 4910]                    # Shambling Horde, was Briars of Punishment
+copy = 5030
+mp = 22
+refId1 = 7210
+[Magic 4900]                    # Bone Archers, was Briars of Sin
+copy = 5030
+refId1 = 7220
+[Magic 5110]                    # Grave Champions, was Great Oracular Bubble
+copy = 5030
+mp = 30
+refId1 = 7240
+[Magic 4480]                    # Rise, was Lucidity
+copy = 5030
+mp = 14
+refId1 = 7250
+[Magic 4460]                    # Pact of the Grave, was Scholar's Armament
+copy = 5030
+mp = 15
+refId1 = 102006
+[Bullet 10490000]               # Last Offering's: the first projectile of Explosive Ghostflame, with our mark for the caster
+copy = 10501000
+spEffectIDForShooter = 1447000
+[Magic 4470]                    # Last Offering, was Scholar's Shield
+copy = 5010
+mp = 9
+stamina = 15
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+refCategory1 = 1
+refId1 = 10490000
+
+# ---- Summoning everywhere: no summoning stone is out of reach, none waits for its enemies to be gone ----
+[BuddyStoneParam *]
+activateRange = 65535
+eliminateTargetEntityId = 0
+summonedEventFlagId = 0
+overwriteActivateRegionEntityId = 0
+warnRegionEntityId = 0
+
+[EquipParamWeapon 33000000]     # Glintstone Staff
+properStrength = 0
+properAgility = 0
+properMagic = 0
+properFaith = 0
+properLuck = 0
+residentSpEffectId = 1448001
+[EquipParamAccessory 1190]      # Gravebound Knot, was Prince of Death's Pustule, whose own gift stays
+residentSpEffectId4 = 7260
+
+# ---- Kale's stock, all of it free ----
+# What is found opens what can be learned: here a Deathroot. A shop counts what it has sold of a thing in event flags, the first of them is on after the first sale. For the Deathroot that is
+# 60110, "function unlocked: spirits", which is what getting the Spirit Calling Bell switches on; the Grave Champions are there while it is on. Whoever has the bell has them at once.
+[ShopLineupParam 100520]
+equipId = 2090                  # Deathroot
+equipType = 3
+value = 0
+mtrlId = -1
+eventFlag_forStock = 60110
+eventFlag_forRelease = 0
+sellQuantity = 1
+setNum = 1
+[ShopLineupParam 100507]
+copy = 100520
+equipId = 4910                  # Shambling Horde
+eventFlag_forStock = 0
+sellQuantity = -1
+[ShopLineupParam 100514]
+copy = 100507
+equipId = 4900                  # Bone Archers
+[ShopLineupParam 100515]
+copy = 100507
+equipId = 5030                  # Barrow Guard
+[ShopLineupParam 100516]
+copy = 100507
+equipId = 5110                  # Grave Champions
+eventFlag_forRelease = 60110
+[ShopLineupParam 100517]
+copy = 100507
+equipId = 4460                  # Pact of the Grave
+[ShopLineupParam 100518]
+copy = 100507
+equipId = 4470                  # Last Offering
+[ShopLineupParam 100519]
+copy = 100507
+equipId = 4480                  # Rise
+[ShopLineupParam 100500]
+copy = 100507
+equipId = 5020                  # Fia's Mist: the curse, to try it on those who were immune
+[ShopLineupParam 100511]
+copy = 100507
+equipId = 10030                 # Memory Stone: each makes room for one more spell
+[ShopLineupParam 100510]
+copy = 100507
+equipId = 33000000              # Glintstone Staff
+equipType = 0
+[ShopLineupParam 100513]
+copy = 100507
+equipId = 1190                  # Gravebound Knot
+equipType = 2
+
+# ---- What the player reads and sees ----
+[EquipParamGoods 4910]
+iconId = row 215000
+[EquipParamGoods 4900]
+iconId = row 213000
+[EquipParamGoods 5030]
+iconId = row 212000
+[EquipParamGoods 5110]
+iconId = row 258000
+[EquipParamGoods 4480]
+iconId = row 2090
+[EquipParamGoods 4470]
+iconId = row 5010
+[EquipParamGoods 4460]
+iconId = row 5000
+[Text EquipParamGoods 4910]
+name = Shambling Horde
+info = Raises seven shambling corpses
+caption = Seven who were never laid to rest properly answer as one. They are slow and fall easily, but a foe can only turn to one of them at a time.\n\nWhile any of your dead walk, a part of your life, focus and stamina walks with them.
+[Text EquipParamGoods 4900]
+name = Bone Archers
+info = Raises four crossbow skeletons
+caption = Four who kept their crossbows in the grave, and their aim. They stand behind you and stay there while others hold the line.\n\nCast again, the group you have crumbles and a new one rises.
+[Text EquipParamGoods 5030]
+name = Barrow Guard
+info = Raises four skeletons to fight
+caption = Four sentries of a barrow, buried with their spears so that they could go on keeping watch. They get up again unless they are broken for good.\n\nCast again, the group you have crumbles and a new one rises.
+[Text EquipParamGoods 5110]
+name = Grave Champions
+info = Raises two headless champions
+caption = Two knights who gave their heads for their lord's burial and never asked for them back. They stand where others would run.\n\nWhat was learned from a Deathroot cannot be unlearned.
+[Text EquipParamGoods 4480]
+name = Rise
+info = Raises the last foe you slew
+caption = Whoever fell last by your hand, or by one of yours, gets up and changes sides. It has less life than before, and what is left of it withers.\n\nThe great ones do not listen.
+[Text EquipParamGoods 4470]
+name = Last Offering
+info = One of your dead falls and bursts
+caption = The weakest of your dead gives up what holds it together, and it burns around you as ghostflame.\n\nEach of your dead that falls gives you a little life back, however it falls.
+[Text EquipParamGoods 4460]
+name = Pact of the Grave
+info = Fiercer beside the dead, safer alone
+caption = As long as your dead are near, you strike harder and are struck harder. Alone, the grave turns blows away from you, and takes some of your strength for it.
+[Text EquipParamAccessory 1190]
+name = Gravebound Knot
+info = Your dead share your wounds
+caption = A knot of hair and thread from a shroud. While your dead walk, a fifth of every wound you are dealt is dealt to them instead.
+
+# ---- For the log: what the game has in the rows this rests on ----
+[Magic 5010]
+show
+[SpEffectParam *]
+show stateInfo = 116
+show stateInfo = 117
+show stateInfo = 411
+show stateInfo = 437
+[SpEffectParam 70]
+show
+[SpEffectParam 6800]
+show
+[SpEffectParam 1502000]
+show
+[Magic 5020]
+show
+[SpEffectParam 9530]
+show
+[SpEffectParam 9540]
+show
+[SpEffectParam 90030]
+show
+[SpEffectParam 90060]
+show
+[SpEffectParam 290000]
+show
+[SpEffectParam 1605000]
+show
+[SpEffectParam 20381000]
+show
+[SpEffectParam 7210]
+show
+[SpEffectParam 102006]
+show
+[GameSystemCommonParam 0]
+show
+[NpcParam 136610000]
+show
+[NpcParam 135000000]
+show
+[NpcParam 135004000]
+show
+[NpcParam 143551000]
+show
+[NpcParam 35001000]
+show
+[NpcParam 35004000]
+show
+[NpcThinkParam 135004000]
+show
+[NpcThinkParam 141660000]
+show
+[NpcThinkParam 35001000]
+show
+[NpcThinkParam 35004000]
+show
+[BuddyParam 25800000]
+show
+[BuddyParam 23500000]
+show
+[BuddyParam 30500000]
+show
+[BuddyParam 31800000]
+show
+[BuddyParam 32300000]
+show
+[EquipParamAccessory 1190]
+show
+[EquipParamGoods 5030]
+show
+[Bullet 10501000]
+show
+[ShopLineupParam 100501]
+show
+[ShopLineupParam 100520]
+show
