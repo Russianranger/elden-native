@@ -117,6 +117,7 @@ static void host_preload(int argc, char **argv) {
     if (!n) { static const char *def[] = DM_GAME_MODULES; for (int k = 0; k < DM_GAME_NMOD; k++) names[n++] = def[k]; }   // default module list from the game profile's modules (Mario: main sdk)
     load_modules(argv[1], names, n);
     dm_cheats_init();   // the Atmosphère cheat files for this build (hle_cheats.c): picked by first 16 hex digits of main's build ID, which the loader knows now
+    { void dm_place_start(void); dm_place_start(); }   // main_fast_core: the fastest core for the game's main thread (hle_place.c)
     { void dm_rules_start(void); dm_rules_start(); }   // DM_RULES: a mod's rules for the game's own tables (hle_rules.c)
     dm_sdk_major();   // logs the SDK version, which SDK-dependent behaviour follows (loader.c)
     uint64_t ta = now_ns();

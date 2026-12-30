@@ -12,12 +12,12 @@ READ = r'''
 #include "rules.h"
 static void say(void *c, const char *t) { (void)c; puts(t); }
 int main(int argc, char **argv) {
-    static char text[RU_FILE]; static ru_op op[RU_OPS]; ru_set s = {.op = op, .say = say}; int bad = 0;
+    static char text[RU_FILE]; static ru_op op[RU_OPS]; static ru_ask ask[RU_ASKS]; static ru_turn turn[RU_TURNS]; ru_set s = {.op = op, .ask = ask, .turn = turn, .say = say}; int bad = 0;
     for (int i = 1; i < argc; i++) {
         FILE *f = fopen(argv[i], "rb"); size_t n = f ? fread(text, 1, sizeof text, f) : 0; if (f) fclose(f);
         if (!ru_parse(&s, text, n) || s.bad || n == sizeof text || !s.name[0]) { printf("%s\n", argv[i]); bad = 1; }
         for (int a = 0; a < s.n; a++) for (int b = a + 1; b < s.n; b++)
-            if (s.op[a].what == RU_SET && s.op[b].what == RU_SET && s.op[a].f == s.op[b].f && s.op[a].all == s.op[b].all && s.op[a].row == s.op[b].row) { printf("%s: lines %d and %d set the same value\n", argv[i], s.op[a].line, s.op[b].line); bad = 1; }
+            if (s.op[a].what == RU_SET && s.op[b].what == RU_SET && s.op[a].f == s.op[b].f && s.op[a].all == s.op[b].all && s.op[a].row == s.op[b].row && s.op[a].turn == s.op[b].turn) { printf("%s: lines %d and %d set the same value\n", argv[i], s.op[a].line, s.op[b].line); bad = 1; }
         for (int a = 0; a < s.n; a++) if (!s.op[a].all && ru_tables[s.op[a].table].has >= 0 && s.op[a].row < 0) bad = 1;
     }
     return bad;

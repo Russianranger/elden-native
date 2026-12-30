@@ -129,12 +129,13 @@ final class ModsUi {
         if (r.fit == null) { Toast.makeText(a, Tx.s(R.string.game_mods_imported, r.dir.getName(), r.files), Toast.LENGTH_LONG).show(); return; }
         StringBuilder m = new StringBuilder(r.fit.replaced > 0 ? Tx.s(R.string.game_mods_done, r.fit.replaced) : "");
         if (r.fit.rules) m.append(m.length() > 0 ? "\n\n" : "").append(Tx.s(R.string.game_mods_done_rules));
+        if (r.update) m.append("\n\n").append(Tx.s(R.string.game_mods_done_update));
         if (r.fit.extra > 0) m.append("\n\n").append(Tx.s(R.string.game_mods_done_extra, r.fit.extra, r.fit.extras.get(0)));
         if (r.programs > 0) m.append("\n\n").append(Tx.s(R.string.game_mods_done_programs, r.programs));
         int media = EldenMods.media(r.dir);
         if (media > 0) m.append("\n\n").append(Tx.s(R.string.game_mods_done_media, media));
         m.append("\n\n").append(Tx.s(R.string.game_mods_save_note));
-        Ui.explain(a, Tx.s(R.string.game_mods_done_title, r.dir.getName()), m, null).setPositiveButton(android.R.string.ok, null).show();
+        Ui.explain(a, Tx.s(r.update ? R.string.game_mods_done_title_update : R.string.game_mods_done_title, r.dir.getName()), m, null).setPositiveButton(android.R.string.ok, null).show();
     }
 
     private static String name(ContentResolver cr, Uri doc) {

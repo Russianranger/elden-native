@@ -1,25 +1,43 @@
 rules 1
 name = First steps
-# The first test of our own overhaul (docs/reference/rules.md): FP that comes back by itself, and a spell that raises skeletons which stay and fight.
+# The first tests of our own overhaul (docs/reference/rules.md): FP that comes back by itself, and a spell that raises skeletons which stay and fight.
 # Everything needed for it is with the first merchant, Kale at the Church of Elleh, and needs no stats. Our own numbers throughout; the game's own values are in no line.
+#
+# What the first test showed: the FP came back, and the spell was cast at our price three times, so the effect that asks for the spirits was there, but none came. The game refuses it
+# unless a summoning stone is in reach, which it marks on the player. Most likely it gives that mark only to one who has the Spirit Calling Bell, and a new character has none.
+# This time: the bell is for sale, the spell brings the mark with it, the staff gives it for as long as it is held, and the log tells which of them the game saw. Such a log holds pieces
+# of the game's code: not for the public.
 
-# What the game has, for the log. Asked before anything below changes
-show tables
+show calls 373                  # which of the game's code asks for the mark, for the effect that calls (357) and for the bell (event flag 60110)
+show calls 357
+show calls 60110
 
 [player]
 fp_regen = 1                    # percent of the whole FP bar a second: 100 s from empty to full
 fp_regen_wait = 1.5             # and a short pause after each spell
+show effects
 
-# ---- The spell: Tibia's Summons calls a spirit ash's skeletons instead of three phantoms that strike once ----
+# ---- Two effects of our own, in places the game leaves unused ----
+[SpEffectParam 102006]          # the spell's: a stone is in reach, and with it, once, the effect that calls the Skeletal Militiaman Ashes' two skeletons
+copy = 212000                   # made of that effect: it does nothing but ask
+stateInfo = 373
+effectEndurance = 3
+motionInterval = 60
+cycleOccurrenceSpEffectId = 212000
+[SpEffectParam 7280]            # the staff's: a stone is in reach
+copy = 212000
+stateInfo = 373
+effectEndurance = -1
+motionInterval = 60
+
+# ---- The spell: Tibia's Summons calls the skeletons instead of three phantoms that strike once ----
 [Magic 5030]
-show
-show pointers
 mp = 15
 requirementIntellect = 0
 requirementFaith = 0
 requirementLuck = 0
 refCategory1 = 2                # 0 an attack, 1 a projectile, 2 an effect on the caster
-refId1 = 212000                 # the effect the Skeletal Militiaman Ashes use when they are rung for
+refId1 = 102006
 refId2 = -1                     # and none of the spell's own phantoms
 refId3 = -1
 refId4 = -1
@@ -32,16 +50,18 @@ refId10 = -1
 
 # ---- Spirits wherever there is a summoning stone within reach of the map that is loaded, and again after they fell ----
 [BuddyStoneParam *]
-show
 activateRange = 65535
 eliminateTargetEntityId = 0
 summonedEventFlagId = 0
 overwriteActivateRegionEntityId = 0
 warnRegionEntityId = 0
 
-# ---- Kale's stock: the spell, a staff and the ashes themselves (to tell the spell from the summoning when one of them does not work) ----
+# ---- Kale's stock: the bell, the spell, a staff and the ashes themselves (to tell the spell from the summoning when one of them does not work) ----
+[ShopLineupParam 100514]        # was: a note
+copy = 101802                   # the Twin Maiden Husks' offer of the Spirit Calling Bell, with what the game does when it is bought
+value = 0
+eventFlag_forRelease = 0
 [ShopLineupParam 100507]        # was: throwing daggers
-show
 equipId = 5030
 equipType = 3
 value = 100
@@ -51,7 +71,6 @@ eventFlag_forRelease = 0
 sellQuantity = -1
 setNum = 1
 [ShopLineupParam 100510]        # was: a torch
-show
 equipId = 33000000              # Glintstone Staff
 equipType = 0
 value = 100
@@ -61,7 +80,6 @@ eventFlag_forRelease = 0
 sellQuantity = -1
 setNum = 1
 [ShopLineupParam 100511]        # was: a large leather shield
-show
 equipId = 212000                # Skeletal Militiaman Ashes
 equipType = 3
 value = 100
@@ -71,39 +89,36 @@ eventFlag_forRelease = 0
 sellQuantity = 1
 setNum = 1
 [EquipParamWeapon 33000000]
-show
 properStrength = 0
 properAgility = 0
 properMagic = 0
 properFaith = 0
 properLuck = 0
+residentSpEffectId = 7280
 
-# ---- For the next steps: what is there to build on ----
-[SpEffectParam 212000]          # the ashes' effect
+# ---- For the log: how the game decides whether spirits may come, and which of its code does ----
+[ShopLineupParam 100501]        # the crafting kit: how a thing that unlocks something is sold
 show
-[SpEffectParam 20380000]        # Blessed Blue Dew Talisman: the game's own slow FP
+[ShopLineupParam 101802]
 show
-[SpEffectParam 503350]          # Bewitching Branch: an enemy that changes sides
+[EquipParamWeapon 33000000]
 show
+[SpEffectParam 9530]            # the game's own marks: a stone in reach, spirits are out, they have left
+show
+[SpEffectParam 9540]
+show
+[SpEffectParam 9550]
+show
+[SpEffectParam 9560]
+show
+[SpEffectParam 212000]
+show readers
+[EquipParamGoods 212000]        # the ashes
+show
+[BuddyParam *]
+show readers
+[BuddyStoneParam *]
+show readers
 [SpEffectParam *]
-show pointers
-show stateInfo = 373            # a summoning stone is in range
-show stateInfo = 318            # looks for a corpse nearby
-show stateInfo = 297            # a corpse that fades away
-show stateInfo = 132            # charmed
-show stateInfo = 199            # something happens when an enemy falls
-show stateInfo = 475            # ... when a spirit of ours falls
-[BuddyParam 21200000]           # the two skeletons
-show
-[BuddyParam 21200001]
-show
-[BuddyParam 21300000]           # Skeletal Bandit
-show
-[BuddyParam 21500000]           # Putrid Corpse, one of four
-show
-[GameSystemCommonParam 0]
-show
-[NpcParam 35100000]             # an ordinary skeleton with sword and shield
-show
-[NpcParam 50700000]             # Death Knight
-show
+show cycleOccurrenceSpEffectId = 212000
+show stateInfo = 373

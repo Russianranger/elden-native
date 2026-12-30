@@ -1032,13 +1032,25 @@ void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path) {
 // Called only from the Android frame boundary. Request preset changes through
 // the engine's own selector comparison, never write its active render records.
 #if defined(__ANDROID__)
+// Gconfig source offset, record size and applied offset, in selector order.
+static const struct { unsigned src, size, dst; } er_fields[13] = {
+    {0,8,0}, {0x28,2,8}, {0x32,7,0xa}, {0x58,12,0x14}, {0x94,20,0x20},
+    {0xf8,28,0x34}, {0x184,12,0x50}, {0x1c0,40,0x5c}, {0x288,1,0x84},
+    {0x290,28,0x88}, {0x31c,1,0xa4}, {0x321,3,0xa5}, {0x330,36,0xa8}
+};
+// What each level of each picture setting stands for, as the engine holds it, for the log ("show quality" of a rules file, hle_rules.c). 0: it is not there yet
+int dm_er_quality_log(const char *const name[13]) {
+    uint64_t base = 0, obj, vt, table; uint32_t now[14]; uint8_t rows[0x470];
+    for (int i = 0; i < g_nmod; ++i) if (!strcmp(g_mod[i].name, "main") && !strcmp(g_mod[i].build_id, "ae47a0f46afa8322153bc8541855a908")) base = (uint64_t)(uintptr_t)g_mod[i].base;
+    if (!base || !rd(base + 0xc6bfab0, &obj, 8) || (obj & 15) || !rd(obj, &vt, 8) || vt != base + 0x3f3a6c0) return 0;
+    if (!rd(obj + 0x139a8, now, sizeof now) || !rd(obj + 0x13970 + 0x78, &table, 8) || !rd(table, rows, sizeof rows)) return 0;
+    for (int k = 0; k < 13; ++k) for (int l = 0; l < 5; ++l) {
+        char b[40 * 3 + 1]; size_t n = 0; b[0] = 0; for (unsigned i = 0; i < er_fields[k].size; ++i) n += (size_t)snprintf(b + n, sizeof b - n, " %02x", rows[er_fields[k].src + er_fields[k].size * (unsigned)l + i]);
+        LOG("rules: picture setting %s, level %d%s:%s", name[k], l, now[k] == (unsigned)l ? " (now)" : "", b);
+    }
+    return 1;
+}
 int dm_er_quality(uint8_t current[13], const uint8_t *set, int reset) {
-    // Gconfig source offset, record size and applied offset, in selector order.
-    static const struct { unsigned src, size, dst; } fields[13] = {
-        {0,8,0}, {0x28,2,8}, {0x32,7,0xa}, {0x58,12,0x14}, {0x94,20,0x20},
-        {0xf8,28,0x34}, {0x184,12,0x50}, {0x1c0,40,0x5c}, {0x288,1,0x84},
-        {0x290,28,0x88}, {0x31c,1,0xa4}, {0x321,3,0xa5}, {0x330,36,0xa8}
-    };
     uint64_t base = 0, obj, vt;
     for (int i = 0; i < g_nmod; ++i)
         if (!strcmp(g_mod[i].name, "main") && !strcmp(g_mod[i].build_id, "ae47a0f46afa8322153bc8541855a908"))
@@ -1065,7 +1077,7 @@ int dm_er_quality(uint8_t current[13], const uint8_t *set, int reset) {
         unsigned v = h.requested[k];
         if (v > 4 || (set && set[k] > 4)) return 0;
         if (!reset && (h.last[k] != v ||
-            memcmp(active + fields[k].dst, rows + fields[k].src + fields[k].size*v, fields[k].size))) return 0;
+            memcmp(active + er_fields[k].dst, rows + er_fields[k].src + er_fields[k].size*v, er_fields[k].size))) return 0;
         current[k] = (uint8_t)v;
     }
     if (!set) return held ? 1 : 2; // distinguish overrides from original settings

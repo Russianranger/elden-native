@@ -573,6 +573,8 @@ static long cpu_max_khz(int c) {
     FILE *f = fopen(path, "r"); long v = 0; if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
     return v;
 }
+#pragma weak nxhost_main_fast_core
+int nxhost_main_fast_core(void);   // hle_place.c
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     static cpu_set_t fast, mid; static int ready;
@@ -599,6 +601,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
         int g = !strcmp(name, "vk-replay") ? 1 : !strcmp(name, "vk-enc") || !strncmp(name, "0x", 2) ? 2 : 0;
+        if (nxhost_main_fast_core && nxhost_main_fast_core()) g = strncmp(name, "0x1001 ", 7) ? g ? 2 : 0 : 0;   // the host has given the fastest core to the game's main thread (main_fast_core): the replay goes to the others with the rest
         if (!g) continue;   // not a placed thread; looked at again next time (a thread may be renamed after it starts)
         // Checked every call, not once: the replay thread starts under the name of the game thread that made it, and Android resets every thread to all cores
         // when it moves the app between foreground and background

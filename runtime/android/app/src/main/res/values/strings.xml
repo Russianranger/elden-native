@@ -1555,6 +1555,8 @@
     <string name="game_mods_save_over_do">Copy again</string>
     <string name="game_mods_save_failed">The copy of your save for the mods could not be made: %1$s. Turn the mods off to play your own save.</string>
     <string name="game_mods_done_title">%1$s added</string>
+    <string name="game_mods_done_title_update">%1$s updated</string>
+    <string name="game_mods_done_update">It takes the place of the version that was here, and is on or off as that one was.</string>
     <string name="game_mods_done">Files of the game it replaces: %1$d. It is used from the next start.</string>
     <string name="game_mods_done_rules">It changes values of the game itself (rules.txt), in memory only and from the next start on.</string>
     <string name="game_mods_done_extra">Files the game does not have: %1$d (%2$s). They only matter if another file of the mod asks for them.</string>

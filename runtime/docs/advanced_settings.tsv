@@ -153,6 +153,7 @@ DM_KBD	developer	Game			text			both
 DM_KBD_PLAYER	internal	Game			text			both						Mac or iOS only	
 DM_KEYS	developer	Input			text			both							
 DM_LANG	advanced	Game	Game language		toggle			game		Game settings > Game language					
+DM_LARGE_PAGES	advanced	Performance	Large memory pages	to try for more speed with 12 GB of memory or more (Code and memory), or the game no longer starts (Off)	choice	Off=0;Code=1;Code and memory=2	Code	game	Code and memory has not been measured and takes more memory.						
 DM_LAUNCHER	internal	Game			text			both						Mac or iOS only	
 DM_LINK_VTICK	internal	Game			text			both						Mac or iOS only	
 DM_LOADHASH	developer	Diagnostics			text			both							
@@ -176,6 +177,7 @@ DM_LSFG_QUALITY	developer	Performance			text			both
 DM_LSFG_SCHED	developer	Diagnostics			text			both							
 DM_LSFG_STILL	developer	Performance			text			both							
 DM_LSFG_TARGET	developer	Performance			text			both							
+DM_MAIN_FAST_CORE	advanced	Performance	Fastest core for the game	the device gets hotter or the frame rate worse than before the update (Off leaves the placing to Android)	toggle	Off=0;On=1	On: fewer dips where the game itself is slow	game			main_fast_core	0400F5802371E000			
 DM_MARK_DRAWS	developer	Diagnostics			text			both							
 DM_MARK_KEYS_STOP	developer	Input			text			both							
 DM_MAX_RES	developer	Diagnostics			text			both							

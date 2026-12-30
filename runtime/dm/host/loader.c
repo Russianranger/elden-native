@@ -1193,6 +1193,18 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
     return p;
 }
 
+// Large pages for a module's code and data (largepages.h), asked for before they are filled. Its zeroed data (bss) stays in small ones: much of it may never be used
+#if PLAT_ANDROID
+#include "largepages.h"
+static void module_large(uint8_t *at, size_t n) {
+    static int said; int err = lp_ask(at, (n + 0x3FFF) & ~(size_t)0x3FFF, 1); if (said) return;
+    if (err) { said = 1; LOG("large pages: this kernel has none (errno %d): the game's code is in ordinary ones", err); }
+    else if (lp_level() != 1) { said = 1; LOG("DM_LARGE_PAGES=%d: %s", lp_level(), lp_level() ? "large pages for the game's code and its heap" : "ordinary pages for the game's code"); }
+}
+#else
+static void module_large(uint8_t *at, size_t n) { (void)at; (void)n; }
+#endif
+
 // Seal the code area immediately after copying into anonymous pages (16 KB pages): [0, text_end) and the patch area are read-only+execute, and from then on any write to the code area crashes on the spot;
 // what lies between (ro and data on the same page can only go together) is writable
 static void map_image(module_t *m, const char *dir) {
@@ -1207,6 +1219,7 @@ static void map_image(module_t *m, const char *dir) {
         if (m->patch_len > pre) die("%s patch area of %#llx bytes does not fit in the %#llx before the base", path, (unsigned long long)m->patch_len, (unsigned long long)pre);
         uint8_t *a = module_mmap(m->name, pre + m->size, m->nro);   // the module arena (see above)
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
+        module_large(a, pre + fl);
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
         free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
@@ -1220,6 +1233,7 @@ static void map_image(module_t *m, const char *dir) {
     m->size = (sz + 0x3FFF) & ~0x3FFFull;
     m->base = module_mmap(m->name, m->size, m->nro);   // the module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
+    module_large(m->base, sz);
     memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);

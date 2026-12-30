@@ -13,6 +13,9 @@
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #endif
+#if PLAT_ANDROID
+#include "largepages.h"
+#endif
 
 // Reserve one whole block of guest address space, partitioned the Horizon way (address values are the real addresses returned by the host's mmap).
 // It only takes address space, not memory.
@@ -616,6 +619,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (rc) { int err = errno; maps_red("SetHeapSize mprotect", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, err); die("SetHeapSize mprotect failed: req=%#zx errno=%d", size, err); }
         if (g_flag.svc) LOG("SetHeapSize %#zx -> base %p mprotect=%d errno=%d", size, g_heap, rc, errno);
         else if (size > g_heap_cur) LOG("[mem] heap %.2f GB (heap region %.2f GB)", size / 1073741824.0, g_heap_cap / 1073741824.0);
+#if PLAT_ANDROID
+        if (size > g_heap_cur) { int e = lp_ask(g_heap + g_heap_cur, size - g_heap_cur, 2); if (e) LOG("large pages: refused for the heap (errno %d)", e); }   // DM_LARGE_PAGES=2
+#endif
         g_heap_cur = size;
         pthread_mutex_unlock(&g_map_lock);
         regs[0] = 0; regs[1] = (uint64_t)g_heap; return 0;

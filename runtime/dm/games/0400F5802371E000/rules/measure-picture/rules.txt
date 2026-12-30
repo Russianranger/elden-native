@@ -1,0 +1,166 @@
+rules 1
+name = Measure the picture
+# Not for playing: what each of the game's own picture settings costs on this device, measured while the player stands still (docs/reference/rules.md, "Turns").
+# Load a save, go outside to a place with a wide view, and leave the device alone for seven minutes. The settings change every eight seconds, one after another, and each time go back to
+# the game's own. The log then says for each what the graphics and the game's main thread took with it and without it, and has one frame of each part timed pass by pass.
+# "Graphics Settings" in the app must be at Original.
+
+# What there is to begin with
+show quality
+[LoadBalancerParam *]                       # what the game itself takes back when it runs slowly, and at which of its 20 levels
+show
+[LoadBalancerNewDrawDistScaleParam *]       # how far things and their shadows are drawn, by level
+show
+[LoadBalancerDrawDistScaleParam 0]          # how early models change to simpler ones
+show
+[LoadBalancerDrawDistScaleParam 1]
+show
+[LoadBalancerDrawDistScaleParam 100]
+show
+[GrassLodRangeParam *]
+show
+[PartsDrawParam *]
+show
+
+turns 8 40
+
+turn = Shadows medium
+quality shadows = 2
+
+turn = Shadows low
+quality shadows = 1
+
+turn = Ambient occlusion medium
+quality ssao = 2
+
+turn = Ambient occlusion low
+quality ssao = 1
+
+turn = Lighting low
+quality lighting = 1
+
+turn = Effects low
+quality effects = 1
+
+turn = Reflections low
+quality reflections = 1
+
+turn = Fog medium
+quality fog = 2
+
+turn = Fog low
+quality fog = 1
+
+turn = Shaders low
+quality shaders = 1
+
+turn = Near shadows at half size
+[LoadBalancerParam *]
+shadowCascade0ResolutionHalf = 0
+shadowCascade1ResolutionHalf = 0
+
+turn = Shadows of near things only
+[LoadBalancerNewDrawDistScaleParam *]
+ShadwDrawDist_ScaleBegin *= 0.5
+ShadwDrawDist_ScaleEnd *= 0.5
+
+turn = Things drawn less far
+[LoadBalancerNewDrawDistScaleParam *]
+DrawDist_ScaleBegin *= 0.6
+DrawDist_ScaleEnd *= 0.6
+
+turn = Simpler models sooner
+[LoadBalancerDrawDistScaleParam *]
+Lv00 *= 0.5
+Lv01 *= 0.5
+Lv02 *= 0.5
+Lv03 *= 0.5
+Lv04 *= 0.5
+Lv05 *= 0.5
+Lv06 *= 0.5
+Lv07 *= 0.5
+Lv08 *= 0.5
+Lv09 *= 0.5
+Lv10 *= 0.5
+Lv11 *= 0.5
+Lv12 *= 0.5
+Lv13 *= 0.5
+Lv14 *= 0.5
+Lv15 *= 0.5
+Lv16 *= 0.5
+Lv17 *= 0.5
+Lv18 *= 0.5
+Lv19 *= 0.5
+Lv20 *= 0.5
+
+turn = Less grass far away
+[GrassLodRangeParam *]
+LOD0_range *= 0.6
+LOD1_range *= 0.6
+LOD2_range *= 0.6
+
+turn = No blur, no depth of field
+quality dof = 0
+quality blur = 0
+
+turn = No ambient occlusion
+quality ssao = 0
+
+turn = No fog
+quality fog = 0
+
+turn = No reflections
+quality reflections = 0
+
+turn = All medium
+quality textures = 2
+quality antialiasing = 2
+quality ssao = 2
+quality dof = 2
+quality blur = 2
+quality shadows = 2
+quality lighting = 2
+quality effects = 2
+quality decals = 2
+quality reflections = 2
+quality water = 2
+quality shaders = 2
+quality fog = 2
+
+turn = All low, and shorter distances
+quality ssao = 1
+quality shadows = 1
+quality lighting = 1
+quality effects = 1
+quality reflections = 1
+quality shaders = 1
+quality fog = 1
+quality dof = 0
+quality blur = 0
+[LoadBalancerNewDrawDistScaleParam *]
+ShadwDrawDist_ScaleBegin *= 0.5
+ShadwDrawDist_ScaleEnd *= 0.5
+DrawDist_ScaleBegin *= 0.6
+DrawDist_ScaleEnd *= 0.6
+[LoadBalancerDrawDistScaleParam *]
+Lv00 *= 0.5
+Lv01 *= 0.5
+Lv02 *= 0.5
+Lv03 *= 0.5
+Lv04 *= 0.5
+Lv05 *= 0.5
+Lv06 *= 0.5
+Lv07 *= 0.5
+Lv08 *= 0.5
+Lv09 *= 0.5
+Lv10 *= 0.5
+Lv11 *= 0.5
+Lv12 *= 0.5
+Lv13 *= 0.5
+Lv14 *= 0.5
+Lv15 *= 0.5
+Lv16 *= 0.5
+Lv17 *= 0.5
+Lv18 *= 0.5
+Lv19 *= 0.5
+Lv20 *= 0.5

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <string.h>
 #include <pthread.h>
 uint64_t vka_frame(void); double mtl_gpu_ms(uint64_t f);
@@ -227,10 +228,11 @@ static void pace_gpu(char *b, size_t n) {
 // submission's start (vka_tex_prepare), the rest of the start, the commit; the remainder is the walk of the other records (passes, clears, copies, barriers, state). The
 // start is split (vka_exec_begin_parts) into the wait for a command buffer slot's fence (the GPU's work, not the replay thread's), the segment joins with their queue-idle
 // wait (vka_mem_join_stats) and the rest: a replay that waits for the GPU there would otherwise read as CPU work at the start. Then
-// the replay thread's and the encoder's scheduling: time on a core, time runnable but waiting for one (another thread had it), and their switches (voluntary: blocked
+// the game's main thread's, the replay thread's and the encoder's scheduling: time on a core, time runnable but waiting for one (another thread had it), and their switches (voluntary: blocked
 // on a lock, a futex or a fence; involuntary: preempted); then the encoder's time by kind of call and the draw path by phase
 void vka_draw_pace(char *b, size_t n, double *draw_us); void vka_enc_pace(char *b, size_t n, double frames); void vka_exec_phases(uint64_t *begin, uint64_t *prep, uint64_t *commit); void vka_exec_commit_parts(uint64_t *enc, uint64_t *up, uint64_t *sub); void vka_exec_begin_parts(uint64_t *slot, uint64_t *join); void vka_mem_join_stats(uint64_t *idle_ns); void vka_submit_stats(uint64_t *lock_ns, uint64_t *call_ns, uint64_t *n); void vka_qhold_stats(uint64_t *v);
 int vka_rec_tid(void); int vka_enc_tid(void);
+__attribute__((weak)) int dm_main_tid(void); __attribute__((weak)) int dm_main_core(void);   // hle_place.c: the game's main thread and the core it is on (none in the replay tool)
 static int pace_thr(int tid, vkpace_thr *o) {
     if (tid <= 0) return 0;
     char p[64], b[2048]; FILE *f; int ok = 0;
@@ -241,26 +243,28 @@ static int pace_thr(int tid, vkpace_thr *o) {
     return ok;
 }
 static void pace_cost(uint64_t f, double nf, uint64_t draws, double rec_ms) {
-    static int rtid, etid; static vkpace_thr r0, e0; static uint64_t b0, p0, c0, ce0, cu0, cs0, ql0, qc0, qn0, qh0[4], sl0, jn0, ji0;
+    static int rtid, etid, mtid; static vkpace_thr r0, e0, m0; static uint64_t b0, p0, c0, ce0, cu0, cs0, ql0, qc0, qn0, qh0[4], sl0, jn0, ji0;
     uint64_t bg, pr, cm, ce, cu, cs, ql, qc, qn, qh[4], sl, jn, ji; vka_qhold_stats(qh); vka_exec_phases(&bg, &pr, &cm); vka_exec_commit_parts(&ce, &cu, &cs); vka_submit_stats(&ql, &qc, &qn);
     vka_exec_begin_parts(&sl, &jn); vka_mem_join_stats(&ji);
-    int rt = vka_rec_tid(), et = vka_enc_tid(); vkpace_thr r1 = {0}, e1 = {0};
-    int rok = pace_thr(rt, &r1), eok = pace_thr(et, &e1);
-    int rfirst = rt != rtid, efirst = et != etid;   // (a new thread: its counters from the next window)
-    vkpace_thr rd = vkpace_thr_delta(&r0, &r1), ed = vkpace_thr_delta(&e0, &e1);
+    int rt = vka_rec_tid(), et = vka_enc_tid(), mt = dm_main_tid ? dm_main_tid() : 0; vkpace_thr r1 = {0}, e1 = {0}, m1 = {0};
+    int rok = pace_thr(rt, &r1), eok = pace_thr(et, &e1), mok = pace_thr(mt, &m1);
+    int rfirst = rt != rtid, efirst = et != etid, mfirst = mt != mtid;   // (a new thread: its counters from the next window)
+    vkpace_thr rd = vkpace_thr_delta(&r0, &r1), ed = vkpace_thr_delta(&e0, &e1), md = vkpace_thr_delta(&m0, &m1);
     char dp[700], ep[400]; double dus = 0; vka_draw_pace(dp, sizeof dp, &dus); vka_enc_pace(ep, sizeof ep, nf);
     double dms = nf ? dus * (double)draws / nf / 1e3 : 0, pms = nf ? (pr - p0) / 1e6 / nf : 0, bms = nf ? (bg - b0) / 1e6 / nf - pms : 0, cms = nf ? (cm - c0) / 1e6 / nf : 0;
     double sms = nf ? (sl - sl0) / 1e6 / nf : 0, jms = nf ? (jn - jn0) / 1e6 / nf : 0, ims = nf ? (ji - ji0) / 1e6 / nf : 0;
-    char rs[160], es[160];
+    char rs[160], es[160], ms[200];
     if (rok && !rfirst && nf) snprintf(rs, sizeof rs, "on a core %.1f ms, waited for a core %.1f ms, %.0f blocked / %.0f preempted switches", rd.run_ns / 1e6 / nf, rd.wait_ns / 1e6 / nf, rd.vol / nf, rd.invol / nf);
     else snprintf(rs, sizeof rs, "%s", rok ? "from the next line" : "not readable");
     if (eok && !efirst && nf) snprintf(es, sizeof es, "on a core %.1f ms, waited for a core %.1f ms, %.0f blocked / %.0f preempted switches", ed.run_ns / 1e6 / nf, ed.wait_ns / 1e6 / nf, ed.vol / nf, ed.invol / nf);
     else snprintf(es, sizeof es, "%s", eok ? "from the next line" : et ? "not readable" : "off");
-    if (nf) VLOG("pace cost up to frame %llu, a frame: recording %.1f ms = draws %.1f + texture prepare %.1f + submission start %.1f (waiting for a command buffer slot's GPU work %.1f, segment joins %.1f (queue idle %.1f), the rest %.1f) + commit %.1f (encoder drain %.1f, uploads %.1f, queue submit %.1f) + other records %.1f; all queue submits %.1f a frame: their lock %.1f ms, the driver %.1f ms; the lock held by the present %.1f ms (its submit %.1f, vkQueuePresentKHR %.1f) and the GPU clock floor %.1f; replay thread %s; encoder %s; "
+    if (mok && !mfirst && nf) snprintf(ms, sizeof ms, "on a core %.1f ms (now core %d), waited for a core %.1f ms, %.0f blocked / %.0f preempted switches", md.run_ns / 1e6 / nf, dm_main_core ? dm_main_core() : -1, md.wait_ns / 1e6 / nf, md.vol / nf, md.invol / nf);
+    else snprintf(ms, sizeof ms, "%s", mok ? "from the next line" : "not readable");
+    if (nf) VLOG("pace cost up to frame %llu, a frame: recording %.1f ms = draws %.1f + texture prepare %.1f + submission start %.1f (waiting for a command buffer slot's GPU work %.1f, segment joins %.1f (queue idle %.1f), the rest %.1f) + commit %.1f (encoder drain %.1f, uploads %.1f, queue submit %.1f) + other records %.1f; all queue submits %.1f a frame: their lock %.1f ms, the driver %.1f ms; the lock held by the present %.1f ms (its submit %.1f, vkQueuePresentKHR %.1f) and the GPU clock floor %.1f; the game's main thread %s; replay thread %s; encoder %s; "
                  "encoder calls ms (count): %s; %s", (unsigned long long)f, rec_ms, dms, pms, bms, sms, jms, ims, bms - sms - jms, cms, (ce - ce0) / 1e6 / nf, (cu - cu0) / 1e6 / nf, (cs - cs0) / 1e6 / nf,
                  rec_ms - dms - pms - bms - cms, (qn - qn0) / nf, (ql - ql0) / 1e6 / nf, (qc - qc0) / 1e6 / nf,
-                 (qh[0] - qh0[0] + qh[1] - qh0[1]) / 1e6 / nf, (qh[0] - qh0[0]) / 1e6 / nf, (qh[1] - qh0[1]) / 1e6 / nf, (qh[2] - qh0[2]) / 1e6 / nf, rs, es, ep[0] ? ep : "none", dp[0] ? dp : "no draws timed");
-    rtid = rt; etid = et; if (rok) r0 = r1; if (eok) e0 = e1; b0 = bg; p0 = pr; c0 = cm; sl0 = sl; jn0 = jn; ji0 = ji; ce0 = ce; cu0 = cu; cs0 = cs; ql0 = ql; qc0 = qc; qn0 = qn; for (int i = 0; i < 4; i++) qh0[i] = qh[i];
+                 (qh[0] - qh0[0] + qh[1] - qh0[1]) / 1e6 / nf, (qh[0] - qh0[0]) / 1e6 / nf, (qh[1] - qh0[1]) / 1e6 / nf, (qh[2] - qh0[2]) / 1e6 / nf, ms, rs, es, ep[0] ? ep : "none", dp[0] ? dp : "no draws timed");
+    rtid = rt; etid = et; mtid = mt; if (rok) r0 = r1; if (eok) e0 = e1; if (mok) m0 = m1; b0 = bg; p0 = pr; c0 = cm; sl0 = sl; jn0 = jn; ji0 = ji; ce0 = ce; cu0 = cu; cs0 = cs; ql0 = ql; qc0 = qc; qn0 = qn; for (int i = 0; i < 4; i++) qh0[i] = qh[i];
 }
 static void pace_tick(double period_s) {
     static vkpace P; static uint64_t sampled;
@@ -303,7 +307,8 @@ void dm_perf_time_constraint(uint64_t period_ns, uint64_t comp_ns) {
     pthread_mutex_unlock(&g_mu);
 }
 // ---------- The [longframe] line's attribution on the Vulkan replay (hle_nvn.c lf_attr's hooks) ----------
-// mtl_frame_extra, at the end of each game frame on the game's presenting thread: what the replay side spent or waited since the last frame. "game waited for the replay
+// mtl_frame_extra, at the end of each game frame on the game's presenting thread: what the replay side spent or waited since the last frame. "the game's main thread on a
+// core" says whether a frame that waited for that thread had it at work all the time (a faster core helps) or waiting for something itself. "game waited for the replay
 // worker" is the game's submit blocked on a full job queue (vka_worker.c push: the replay is a frame behind and still recording); "replay recording" the worker's time in
 // submissions; "replay waited for the encoder" the replay thread blocked on the command encoder's ring (vka_enc.c); "cache save" the saver thread's time writing the
 // pipeline cache (off the frame path since 2026-11-03, listed to rule it out); "waited for prewarm" the frame path waiting for a prewarm thread that was making the same
@@ -392,16 +397,26 @@ static void *ts_main(void *a) {
     }
     return NULL;
 }
+static int main_sched(uint64_t *run, uint64_t *wait) {   // the main thread's time on a core and its time ready without one, ns so far; through a descriptor that stays open: a few µs a frame
+    static int fd = -1, of; int t = dm_main_tid ? dm_main_tid() : 0; char p[64], b[96]; unsigned long long r, w;
+    if (t != of) { if (fd >= 0) close(fd); snprintf(p, sizeof p, "/proc/self/task/%d/schedstat", t); fd = t ? open(p, O_RDONLY | O_CLOEXEC) : -1; of = t; }
+    ssize_t k = fd >= 0 ? pread(fd, b, sizeof b - 1, 0) : -1; if (k <= 0) return 0;
+    b[k] = 0; if (sscanf(b, "%llu %llu", &r, &w) != 2) return 0;
+    *run = r; *wait = w; return 1;
+}
 void mtl_frame_extra(uint64_t f, char *out, size_t n) {
+    static uint64_t pmr, pmw; static int pmok; uint64_t mr = 0, mw = 0; int mok = main_sched(&mr, &mw); char ms[90] = "";
+    if (mok && pmok) snprintf(ms, sizeof ms, "the game's main thread on a core %.1f, waited for one %.1f; ", (mr - pmr) / 1e6, (mw - pmw) / 1e6);
+    pmr = mr; pmw = mw; pmok = mok;
     static uint64_t proom, psub, penc, psave, ppw, ppl, pplb, ppln, pgv, pwr, pwo, pt, psc, pnn, pnns; static int init;
     uint64_t nn = 0, nns = 0; vka_tex_new_stats(&nn, &nns);
     uint64_t room = 0, sub = 0, enc = vka_enc_waits(), save = 0, pw = 0, pl = 0, plb = 0, pln = 0, gv = 0, wr = 0, wo = 0, t = ts_now(), sc = vka_worker_sub_cpu(); vka_worker_waits(&room, &sub); vka_pso_waits(&save, &pw);
     vka_mem_waits(&pl, &plb, &pln, &gv, &wr, &wo);
     static int ts_on = -1; if (ts_on < 0) { ts_on = ts_period_ms() > 0; if (ts_on) { pthread_t th; if (pthread_create(&th, NULL, ts_main, NULL)) ts_on = 0; else pthread_detach(th); } }
     if (init && n) {
-        snprintf(out, n, "game waited for the replay worker %.1f, replay recording %.1f (its CPU %.1f), replay waited for the encoder %.1f, cache save %.1f, waited for prewarm %.1f; "
+        snprintf(out, n, "%sgame waited for the replay worker %.1f, replay recording %.1f (its CPU %.1f), replay waited for the encoder %.1f, cache save %.1f, waited for prewarm %.1f; "
                          "pool placement %.1f ms (%llu pools, %.1f MB), give-back %.1f ms, the pool table's lock waited for: replay %.1f, others %.1f; new images %llu, %.1f ms with their first content",
-                 (room - proom) / 1e6, (sub - psub) / 1e6, (sc - psc) / 1e6, (enc - penc) / 1e6, (save - psave) / 1e6, (pw - ppw) / 1e6,
+                 ms, (room - proom) / 1e6, (sub - psub) / 1e6, (sc - psc) / 1e6, (enc - penc) / 1e6, (save - psave) / 1e6, (pw - ppw) / 1e6,
                  (pl - ppl) / 1e6, (unsigned long long)(pln - ppln), (plb - pplb) / 1048576.0, (gv - pgv) / 1e6, (wr - pwr) / 1e6, (wo - pwo) / 1e6,
                  (unsigned long long)(nn - pnn), (nns - pnns) / 1e6);
         if (ts_on && t - pt >= 100000000ull) {   // a long frame: the sampler names its busiest threads (read back at print time, mtl_gpu_extra)

@@ -77,6 +77,15 @@ public final class ModsJvmTest {
         check(refused(er, root, "chr/c1.chrbnd.dcx").contains("none of its files replaces one of this game's (chr/c1.chrbnd.dcx)"), "only files the game does not have");
         r = Mods.importZip(new ByteArrayInputStream(zip("Necromancer/rules.txt\t\uFEFF# ours\r\n\r\nrules 1\r\n[Magic 5030]\r\nmp = 3\r\n", "Necromancer/readme.txt")), root, "Necromancer.zip", er);
         check(r.fit.rules && r.fit.replaced == 0 && r.files == 1 && r.left == 1 && new File(r.dir, "rules.txt").isFile() && Mods.countFiles(r.dir) == 1, "rules alone are a mod");
+        r = Mods.importZip(new ByteArrayInputStream(zip("rules.txt\trules 1\nname = First steps   # one\n[Magic 5030]\nmp = 3\n")), root, "First-steps.zip", er);
+        check(!r.update && r.dir.getName().equals("First-steps"), "rules with a name");
+        int mods = Mods.list(root).size();
+        r = Mods.importZip(new ByteArrayInputStream(zip("rules.txt\trules 1\nname= first Steps\n[Magic 5030]\nmp = 15\n", "readme.txt")), root, "First-steps (1).zip", er);
+        check(r.update && r.dir.getName().equals("First-steps") && r.files == 1 && r.left == 1 && Mods.list(root).size() == mods && get(new File(r.dir, "rules.txt")).contains("mp = 15"), "a newer version of the same rules takes the old one's place");
+        r = Mods.importZip(new ByteArrayInputStream(zip("rules.txt\trules 1\n[Magic 5030]\nname = First steps\n")), root, "First-steps.zip", er);
+        check(!r.update && r.dir.getName().equals("First-steps 2") && Mods.list(root).size() == mods + 1, "rules that say no name stay a mod of their own");
+        r = Mods.importZip(new ByteArrayInputStream(zip("regulation.bin", "rules.txt\trules 1\nname = First steps\n")), root, "First-steps.zip", er);
+        check(!r.update && r.dir.getName().equals("First-steps 3") && get(new File(root, "First-steps/rules.txt")).contains("mp = 15"), "so does a mod with files beside its rules");
         r = Mods.importZip(new ByteArrayInputStream(zip("mod/regulation.bin", "mod/RULES.txt\trules 1", "mod/chr/rules.txt\trules 1")), root, "Both.zip", er);
         check(r.fit.rules && r.fit.replaced == 1 && new File(r.dir, "rules.txt").isFile() && !new File(r.dir, "chr").exists(), "rules beside files, at the top only");
         r = Mods.importZip(new ByteArrayInputStream(zip("regulation.bin", "rules.txt\tBe nice to others")), root, "Notes.zip", er);

@@ -21,6 +21,15 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Found on:** [Super Monkey Ball Banana Rumble](../../dm/games/010031F019294000/README.md#memory) (SDK 17.5.8: `MapAliasStack` at `sdk+0x13b23c`, the abort at `+0x13b2b8`).
 - **Check:** `DM_THR=1 DM_SVC=1`: the `MapMemory <stack region address> <- … +<size>` lines are the stacks; their sum and the largest against `mem_stack` (the `guest AS` line gives the stack region's start).
 
+### Large pages for the game's code (Android)
+
+- **Symptom:** none by itself: a cost. A game with 200 MB of code and constants runs a few percent slower than its instructions need, more the more its code jumps about.
+- **Cause:** the console maps a game's modules in large pages. The host's are anonymous memory in pages of 4 KiB, so that code spreads over 50,000 of them, many more than a core keeps the places of (its TLB). Each page it has forgotten is first looked up in memory again.
+- **Fix:** `dm/host/largepages.h`: `madvise(MADV_HUGEPAGE)` on the modules' memory before it is filled (`loader.c` `module_large`), so the kernel backs it with 2 MiB pages as it is written. All of that memory is filled at the start, so it takes no more than before. `DM_LARGE_PAGES=2` asks for the heap as well (`hle_svc.c`, SetHeapSize), which can take more memory than the game uses: a large page is whole from its first byte on. `DM_LARGE_PAGES=0` leaves everything as it was. A kernel without large pages on request refuses, and nothing changes; Android's common kernels are built with them.
+- **Log:** `[mem] rss:` ends with `in large pages: the game's code and others outside the guest block N MiB, guest N MiB` (`AnonHugePages` of `/proc/self/smaps`). 0 MiB means the kernel gave none.
+- **Check:** `t_android_rsslog` (the line). A test program with the loader's steps in an emulated process on a Linux kernel: 204 of 209 MiB in large pages, every byte right, and code in them runs. **Not yet measured on a device**; a few percent of the game's own time at the most.
+- **Found on:** Elden Ring Tarnished Edition (`0400F5802371E000`; `main` has about 208 MB of code and constants), looking for what the main thread's time goes into.
+
 ## Heap and application pool
 
 ### Provisional Unreal layout leaves no heap

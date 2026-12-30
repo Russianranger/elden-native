@@ -1,6 +1,6 @@
 """This fork's additions for the AYN Thor: Console mode (EldenHandheld.java), the 120 Hz request (EvenPace.java), the even beat, the frame wait and their wiring to the game's
-start. The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_beat.c, t_android_tickwait.c, t_android_er_view.c, t_android_er_tess.c). The JVM
-part is skipped without a JDK."""
+start, the fastest core for the main thread and the large pages. The C side's logic has unit tests of its own (dm/host/tests/t_android_er_pace.c, t_android_beat.c, t_android_tickwait.c,
+t_android_er_view.c, t_android_er_tess.c, t_android_coreplace.c, t_android_rsslog.c). The JVM part is skipped without a JDK."""
 import re
 import shutil
 import subprocess
@@ -58,6 +58,23 @@ class Wiring(unittest.TestCase):
         self.assertIn('\nclock_sleep\ton\n', g)
         others = [x.parent.name for x in (REPO / 'dm/games').glob('*/game.tsv') if x.parent.name != '0400F5802371E000' and re.search(r'^(clock_sleep|present_beat)\t', read(x), re.M)]
         self.assertEqual(others, [])
+
+    def test_the_main_thread_has_the_fastest_core(self):
+        # hle_place.c, only where a profile says the main thread carries the frame: placed before the game's first thread starts, and every thread of the game by itself as it starts
+        m, t, g, n = read(REPO / 'dm/host/main.c'), read(REPO / 'dm/host/hle_thread.c'), read(REPO / 'dm/games/0400F5802371E000/game.tsv'), read(J / 'main/cpp/nxlaunch.c')
+        self.assertLess(m.index('dm_place_start();'), m.index('dm_rules_start();'))
+        self.assertIn('__attribute__((weak)) void dm_place_self(void) {}', t)
+        self.assertRegex(t, r'dm_place_self\(\);')
+        self.assertIn('\nmain_fast_core\ton\n', g)
+        self.assertEqual([x.parent.name for x in (REPO / 'dm/games').glob('*/game.tsv') if x.parent.name != '0400F5802371E000' and re.search(r'^main_fast_core\t', read(x), re.M)], [])
+        # the launcher's "Use fast cores" gives the fastest cores to the replay: not while the host has given them to the main thread
+        self.assertIn('#pragma weak nxhost_main_fast_core', n)
+        self.assertRegex(n, r'if \(nxhost_main_fast_core && nxhost_main_fast_core\(\)\) g = ')
+
+    def test_large_pages_are_asked_for_before_the_memory_is_touched(self):
+        s, h = read(REPO / 'dm/host/loader.c'), read(REPO / 'dm/host/hle_svc.c')
+        self.assertIn('lp_ask(', s)
+        self.assertRegex(h, r'lp_ask\([^;]*, 2\)')   # the heap only when asked for: a large page is whole from its first byte on
 
     def test_a_frame_is_the_submissions_own(self):
         # The game's frame number moves on while the replay is inside the frame: by it, a frame's last timestamp counted as the next frame's first (0.30.1: the scene changed size)

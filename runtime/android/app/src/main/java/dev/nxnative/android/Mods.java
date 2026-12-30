@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -20,6 +21,7 @@ import java.util.zip.ZipInputStream;
  * the first folder that has a file wins, then the dump). Each mod is a folder of the player's own, &lt;files&gt;/mods/&lt;title ID&gt;/&lt;name&gt;/, made from a .zip
  * ({@link #importZip}); the dump and the save are never touched. No Android classes: ModsJvmTest runs it on the JVM.
  * <ul>
+ * <li>A mod that is a rules.txt alone and has the name of one already here (the name in the file) is a newer version of it, and takes its place.</li>
  * <li>A zip is laid out as the game's RomFS. With the game's own file list at hand ({@link ModFit}) the folder in it that holds the game's top folders is the mod's root,
  *     what lies beside it is left out, and names get the game's spelling. Without one, an outer folder (the zip's own name, a version such as 2.0.1, or "romfs") is
  *     dropped and a zip with several top-level entries is taken as it is.</li>
@@ -114,7 +116,8 @@ final class Mods {
         final File dir;
         final int files, left, programs;   // the files kept; those of the zip left out (a loader's, notes, another folder's); how many of these only a PC runs
         final ModFit.Fit fit;              // against the game's own files; null when those are not known
-        Imported(File dir, int files, int left, int programs, ModFit.Fit fit) { this.dir = dir; this.files = files; this.left = left; this.programs = programs; this.fit = fit; }
+        final boolean update;              // it took the place of an older version of itself
+        Imported(File dir, int files, int left, int programs, ModFit.Fit fit, boolean update) { this.dir = dir; this.files = files; this.left = left; this.programs = programs; this.fit = fit; this.update = update; }
     }
 
     /** Whether a single top-level folder is only a wrapper: the zip's own name, a version number, or "romfs" */
@@ -122,7 +125,17 @@ final class Mods {
         return dir.equalsIgnoreCase("romfs") || dir.matches("[0-9][0-9.]*") || dir.equalsIgnoreCase(zipBase);
     }
 
-    /** Extract a zip into root/<name> (a name already taken gets " 2", " 3" …); nothing stays behind when it fails. game: the game's own files, null when they cannot be read */
+    /** The mod of rules alone whose file has the same name in it as this one: another version of the same mod. null when there is none */
+    private static File sameRules(File root, File rules) {
+        String name = ModFit.rulesName(rules);
+        if (!name.isEmpty()) for (File m : list(root)) {
+            File[] in = m.listFiles();
+            if (in != null && in.length == 1 && in[0].getName().equals(ModFit.RULES) && ModFit.rulesName(in[0]).equalsIgnoreCase(name)) return m;
+        }
+        return null;
+    }
+
+    /** Extract a zip into root/<name> (a name already taken gets " 2", " 3" …; a newer version of rules alone replaces the older one, on or off as that is); nothing stays behind when it fails. game: the game's own files, null when they cannot be read */
     static Imported importZip(InputStream in, File root, String fileName, ModFit.Tree game) throws IOException {
         String base = safeName(fileName);
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("the mods folder cannot be made");
@@ -152,12 +165,17 @@ final class Mods {
                 File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
                 if (kids != null && kids.length == 1 && kids[0].isDirectory() && wrapper(kids[0].getName(), base)) top = kids[0]; else break;
             }
+            File old = fit != null && fit.rules && fit.replaced + fit.extra == 0 ? sameRules(root, new File(top, ModFit.RULES)) : null;
+            if (old != null) {
+                Files.move(new File(top, ModFit.RULES).toPath(), new File(old, ModFit.RULES).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                return new Imported(old, 1, files - 1, programs, fit, true);
+            }
             String name = base;
             for (int n = 2; new File(root, name).exists(); n++) name = base + " " + n;
             File dest = new File(root, name), at = under.isEmpty() ? dest : new File(dest, under);
             if (!under.isEmpty() && !at.getParentFile().mkdirs() || !top.renameTo(at)) throw new IOException("the mod cannot be placed");
             int kept = fit == null ? files : fit.replaced + fit.extra + (fit.rules ? 1 : 0);
-            return new Imported(dest, kept, files - kept, programs, fit);
+            return new Imported(dest, kept, files - kept, programs, fit, false);
         } finally {
             deleteTree(tmp);
         }

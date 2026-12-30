@@ -1,25 +1,62 @@
 # Testing on an AYN Thor
 
-What 0.30.2 fixed has been confirmed by a run on an AYN Thor. What 0.30.3 and 0.30.4 add has been checked on a PC only: it compiles, its logic passes unit tests and simulations, and the frame wait and the mod files were run through the app's own code in an emulator. These notes say how to tell whether each part works on the device.
+What 0.30.2 fixed has been confirmed by a run on an AYN Thor, and so has the sleeping frame wait of 0.30.3 and the engine for our own rules of 0.30.4. What 0.30.5 adds has been checked on a PC only: it compiles, its logic passes unit tests, and the parts beside the game ran against a made-up game in an emulated process. These notes say how to tell whether each part works on the device.
 
 Compare one change at a time: the same spot, camera still, native frames (frame generation off), a minute each, in the order off, on, on, off, so that a warming device does not favour one side. The logs are in `Android/data/dev.eldennative.android.thor/files/logs`.
 
-## The first test of our own overhaul (0.30.4, branch `overhaul`)
+## What is new in 0.30.5 (branch `overhaul`)
 
-The aim is an overhaul of our own: FP that comes back over time, a necromancer whose undead stay and fight, and what we add after that. None of it comes from another mod. 0.30.4 is 0.30.3 with the part that makes it possible, a mod that is one small text file of rules ([rules.md](runtime/docs/reference/rules.md)). **Nothing of it has run on a device yet.** It has been run beside a made-up game in an emulated process.
+| Change | What to expect | What the log says | How to turn it off |
+| --- | --- | --- | --- |
+| The game's main thread gets the fastest core | Fewer short stops. Two runs of 0.30.4 showed that thread working 26 of the 33 ms of a frame on a middle core, while the fastest core did nothing. By the data of the two kinds of core it should need about 18 to 20 ms there. That is an estimate, not a measurement. | `cores: the game's main thread has core 7 to itself`; in the pace lines `the game's main thread on a core ... ms (now core 7)`, and the same in the line of each long frame | **Fastest core for the game** |
+| Large memory pages for the game's code | A few percent of the processor's work at the most | `in large pages: the game's code ... N MiB` in the `[mem] rss:` lines | **Large memory pages** |
+| Rules apply at once after a save is loaded | They took up to five seconds | `the game has set tables back or moved them: ... values changed once more` | |
 
-**Performance → Game → Mods → Import mod** takes the `.zip` with the rules. It holds [first-steps](runtime/dm/games/0400F5802371E000/rules/first-steps/rules.txt):
+Both switches are under **Performance → Advanced → Advanced switches**. In part the first change repairs what 0.30.3 brought: since the main thread sleeps while it waits, Android takes it for a light load and does not move it to the fastest core any more.
 
-| Try | What should happen | What the log says |
-| --- | --- | --- |
-| Spend some FP and wait | 1.5 seconds later the bar fills by 1 % of itself a second | `rules: the player ... FP 60 of 78`, `rules: FP comes back` |
-| Kale at the Church of Elleh sells Tibia's Summons, a Glintstone Staff and the Skeletal Militiaman Ashes for 100 runes each, in the places of the throwing daggers, the torch and the leather shield | The spell needs no stats and costs 15 FP | `rules: First steps: ... values changed` |
-| Cast the spell | Two skeletons that stay and fight, also away from a summoning stone. Cast it again to send them away | |
-| Use the ashes the same way | The same two, by the game's own way. If the ashes work and the spell does not, the spell is what needs another try | |
+### What does each picture setting cost?
 
-- With the mod on, the game uses the mods' own save (a copy of yours). Your save is not touched, and without the mod the game is as it was.
+[measure-picture](runtime/dm/games/0400F5802371E000/rules/measure-picture/rules.txt) is a mod that measures it. It changes one of the game's own picture settings or distances every eight seconds and goes back in between, 21 of them in about seven minutes, and the log ends with a list of what each one saved.
+
+1. Set **Performance → Graphics Settings** to **Original**, turn every other mod off and this one on.
+2. Load a save, go outside to a place with a wide view and no enemies (The First Step is one), and put the device down for eight minutes.
+3. Stop the game and send the log. Turn the mod off again.
+
+## Our own overhaul
+
+The aim is an overhaul of our own: FP that comes back over time, a necromancer whose undead stay and fight, and what we add after that. None of it comes from another mod. What makes it possible is a mod that is one small text file of rules ([rules.md](runtime/docs/reference/rules.md)). **Performance → Game → Mods → Import mod** takes the `.zip`. A newer version of the same rules replaces the older one.
+
+### The first test (0.30.4)
+
+- The rules reached the game: 345 tables found 11 seconds after the start, 1139 values changed.
+- FP came back over time as planned.
+- **Tibia's Summons raised no skeletons.** It was cast three times, and each cast cost our 15 FP, so the game knew our version of the spell. The game itself then refused to summon. It does so unless the character is marked as near a summoning stone, and from all that is known it only gives that mark to someone who has the Spirit Calling Bell. A new character does not have it yet, and our test did not provide it. This is the most likely cause, not a proven one.
+
+### The second test (0.30.5)
+
+[first-steps](runtime/dm/games/0400F5802371E000/rules/first-steps/rules.txt), the new version:
+
+| Try | What should happen |
+| --- | --- |
+| Buy the Spirit Calling Bell from Kale at the Church of Elleh (free, in the place of a note) | The game lets spirits be summoned from now on |
+| Buy Tibia's Summons, the Glintstone Staff and the Skeletal Militiaman Ashes (100 runes each, in the places of the throwing daggers, the torch and the leather shield) | The spell needs no stats and costs 15 FP |
+| Hold the staff and cast the spell | Two skeletons that stay and fight. The spell now also brings the mark of a summoning stone with it, and the staff gives it while it is held |
+| Use the ashes | The same two, by the game's own way. If the ashes work and the spell does not, the spell is what needs another try |
+
+- If it fails again, the log now shows why: the effects on the character at each cast, and which part of the game's code decides about summoning. **Such a log holds pieces of the game's code. Do not post it in public.**
+- With a mod on, the game uses the mods' own save (a copy of yours). Your save is not touched, and without the mod the game is as it was.
 - Known limits: one group at a time, and the skeletons go when the summoning stone they belong to is unloaded, which happens on long rides. Both are rules in the game's code, not in its tables.
-- `rules: N rule tables in the game's memory` is the line everything depends on. If it is missing or says 0, nothing else can work, and the log is what is needed to find out why.
+
+## What the third and fourth run showed
+
+Two runs of 0.30.4 on the same Thor (29 December 2026), 960 × 540, frame rate cap 30, about 11 minutes of play together.
+
+- It held 30 FPS almost all of the time. Graphics took 22.5 ms a frame, up to 26 in the heaviest places.
+- 137 single frames took 42 ms or more, about 12 a minute. 109 of them waited for the game's main thread, none for the graphics.
+- That thread ran on a middle core at full clock while the fastest core stood at its lowest clock in 9 of 10 windows. This is what 0.30.5 changes.
+- The frame wait of 0.30.3 works: the main thread slept through most of each wait.
+- The screen was still at 60 Hz. A cap of 40 needs it at 120, which is a setting of the device.
+- The processor was held below its full clock again (2.3 of 2.8 GHz and 2.5 of 3.2). The device's highest performance profile may lift that.
 
 ## What is new in 0.30.3
 

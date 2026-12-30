@@ -45,6 +45,20 @@ final class ModFit {
         return false;
     }
 
+    /** The name a rules file gives its mod ("name = …", above the first [ ]), whatever the file or folder is called; "" without one */
+    static String rulesName(File f) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            for (String l; (l = r.readLine()) != null; ) {
+                l = l.replace("\uFEFF", "").replaceFirst("#.*", "").trim();
+                if (l.startsWith("[")) break;
+                if (l.matches("name\\s*=.*")) return l.substring(l.indexOf('=') + 1).trim();
+            }
+        } catch (IOException e) {
+            return "";
+        }
+        return "";
+    }
+
     /** The game's files with a mod's rules among them: with rules in it, a mod need not replace any file */
     static Tree withRules(Tree game) {
         return folder -> {

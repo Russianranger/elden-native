@@ -163,6 +163,8 @@ def header(g):
     if cp not in ('on', 'off'): sys.exit(f'{g.id}: core_preempt must be on or off: {cp}')
     ckw = g.get('clock_sleep', 'off')   # frame waits that poll the clock are slept through (hle_thread.c dm_clock_poll, tickwait.h): on / off
     if ckw not in ('on', 'off'): sys.exit(f'{g.id}: clock_sleep must be on or off: {ckw}')
+    mfc = g.get('main_fast_core', 'off')   # the fastest core for the game's main thread alone (hle_place.c, coreplace.h): on / off
+    if mfc not in ('on', 'off'): sys.exit(f'{g.id}: main_fast_core must be on or off: {mfc}')
     pbt = g.get('present_beat', 'off')   # a frame limit below 60 on an even beat (vk_android/vka_beat.h): on / off
     if pbt not in ('on', 'off'): sys.exit(f'{g.id}: present_beat must be on or off: {pbt}')
     aba = g.get('alloc_big_align', 'off')   # nn::mem::StandardAllocator::Allocate aligns blocks of 64 KB or more to 64 KB (hle_os.c; Vanillaware's memory pool storage): on / off
@@ -435,6 +437,7 @@ def header(g):
          f'#define DM_GAME_PRESENT_DISPLAY {int(pi == "display")}',
          f'#define DM_GAME_CORE_PREEMPT {int(cp == "on")}',
          f'#define DM_GAME_CLOCK_SLEEP {int(ckw == "on")}',
+         f'#define DM_GAME_MAIN_FAST_CORE {int(mfc == "on")}',
          f'#define DM_GAME_PRESENT_BEAT {int(pbt == "on")}',
          f'#define DM_GAME_ALLOC_BIG_ALIGN {int(aba == "on")}',
          f'#define DM_GAME_FPS_TARGET {int(ft)}',

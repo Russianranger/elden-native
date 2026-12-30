@@ -23,7 +23,7 @@ enum { VKRS_DRIVER, VKRS_POOLS, VKRS_GUEST_NONE, VKRS_GUEST, VKRS_FILE, VKRS_ANO
 static const char *const vkrs_name[VKRS_N] = {"driver", "pools in files", "guest unmapped", "guest", "files", "other anon"};
 
 typedef struct {
-    uint64_t rss[VKRS_N], pss[VKRS_N], swap[VKRS_N];   // kB, as smaps gives them
+    uint64_t rss[VKRS_N], pss[VKRS_N], swap[VKRS_N], large[VKRS_N];   // kB, as smaps gives them; large: in large pages (DM_LARGE_PAGES)
     long maps[VKRS_N];
     int cur;                                            // the category of the map whose fields come next (-1 before the first)
 } vkrs_t;
@@ -42,7 +42,7 @@ static inline int vkrs_class(uint64_t lo, const char perms[5], const char *nm, s
     return VKRS_ANON;
 }
 static inline void vkrs_init(vkrs_t *s) { memset(s, 0, sizeof *s); s->cur = -1; }
-// One line of /proc/self/smaps (without its newline): a map's header starts a category; its Rss, Pss and Swap fields (kB) add to it. Other lines are ignored
+// One line of /proc/self/smaps (without its newline): a map's header starts a category; its Rss, Pss, Swap and AnonHugePages fields (kB) add to it. Other lines are ignored
 static inline void vkrs_line(vkrs_t *s, uint64_t glo, uint64_t ghi, const char *ln, size_t len) {
     uint64_t a; int kg;
     if (vkmb_line(ln, len, &a, &kg)) {
@@ -56,6 +56,7 @@ static inline void vkrs_line(vkrs_t *s, uint64_t glo, uint64_t ghi, const char *
     if (len > 4 && !memcmp(ln, "Rss:", 4)) { to = &s->rss[s->cur]; k = 4; }
     else if (len > 4 && !memcmp(ln, "Pss:", 4)) { to = &s->pss[s->cur]; k = 4; }
     else if (len > 5 && !memcmp(ln, "Swap:", 5)) { to = &s->swap[s->cur]; k = 5; }
+    else if (len > 14 && !memcmp(ln, "AnonHugePages:", 14)) { to = &s->large[s->cur]; k = 14; }
     if (!to) return;
     while (k < len && ln[k] == ' ') k++;
     uint64_t v = 0; for (; k < len && ln[k] >= '0' && ln[k] <= '9'; k++) v = v * 10 + (uint64_t)(ln[k] - '0');
@@ -85,7 +86,8 @@ static inline void vkrs_format(char *b, size_t n, const vkrs_t *s, const char *r
     o += (size_t)snprintf(b + o, o < n ? n - o : 0, "total %.0f MiB (pss %.0f, in swap %.0f)", r / 1024.0, p / 1024.0, w / 1024.0);
     for (int i = 0; i < VKRS_N; i++)
         o += (size_t)snprintf(b + o, o < n ? n - o : 0, "; %s %.0f/%.0f/%.0f MiB (%ld maps)", vkrs_name[i], s->rss[i] / 1024.0, s->pss[i] / 1024.0, s->swap[i] / 1024.0, s->maps[i]);
-    o += (size_t)snprintf(b + o, o < n ? n - o : 0, " [rss/pss/swap]; guest memory unmapped by the host but resident: %.0f MiB (%llu pages of 4 KiB)",
+    o += (size_t)snprintf(b + o, o < n ? n - o : 0, " [rss/pss/swap]; in large pages: the game's code and others outside the guest block %.0f MiB, guest %.0f MiB", s->large[VKRS_ANON] / 1024.0, s->large[VKRS_GUEST] / 1024.0);
+    o += (size_t)snprintf(b + o, o < n ? n - o : 0, "; guest memory unmapped by the host but resident: %.0f MiB (%llu pages of 4 KiB)",
                           s->rss[VKRS_GUEST_NONE] / 1024.0, (unsigned long long)(s->rss[VKRS_GUEST_NONE] / 4));
     if (rollup && *rollup) o += (size_t)snprintf(b + o, o < n ? n - o : 0, "; smaps_rollup rss %.0f pss %.0f swap %.0f MiB", vkrs_kb(rollup, "Rss") / 1024.0, vkrs_kb(rollup, "Pss") / 1024.0, vkrs_kb(rollup, "Swap") / 1024.0);
     if (meminfo && *meminfo) {

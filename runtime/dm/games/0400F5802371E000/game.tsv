@@ -23,6 +23,8 @@ fps_limit	60
 fps_limit_present	1
 # The game's own 30 fps limiter (CSFlipper::Flip) reads the system counter over and over until a thirtieth of a second has passed: slept through instead of keeping a core busy.
 clock_sleep	on
+# The main thread carries the frame (26 of 33 ms on an AYN Thor, on a middle core at full clock while the fastest one idled): it gets the fastest core to itself.
+main_fast_core	on
 # With a frame limit below 60 every frame stays on screen for the same number of refreshes.
 present_beat	on
 # Data mods: folders of replacement files over the RomFS (Performance > Game > Mods), played with a save of their own.
