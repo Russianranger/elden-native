@@ -34,14 +34,16 @@ The aim is an overhaul of our own: FP that comes back over time, a necromancer w
 
 ### The second test (0.30.5)
 
-[first-steps](runtime/dm/games/0400F5802371E000/rules/first-steps/rules.txt), the new version:
+[first-steps](runtime/dm/games/0400F5802371E000/rules/first-steps/rules.txt), the new version. The spell is meant to work without the bell: it brings the mark of a summoning stone with it, the staff gives that mark while it is held, and buying the spell switches on what getting the bell switches on. Hold the staff and cast after each of these steps, in this order, until two skeletons come that stay and fight:
 
-| Try | What should happen |
+| Step | What it tells |
 | --- | --- |
-| Buy the Spirit Calling Bell from Kale at the Church of Elleh (free, in the place of a note) | The game lets spirits be summoned from now on |
-| Buy Tibia's Summons, the Glintstone Staff and the Skeletal Militiaman Ashes (100 runes each, in the places of the throwing daggers, the torch and the leather shield) | The spell needs no stats and costs 15 FP |
-| Hold the staff and cast the spell | Two skeletons that stay and fight. The spell now also brings the mark of a summoning stone with it, and the staff gives it while it is held |
-| Use the ashes | The same two, by the game's own way. If the ashes work and the spell does not, the spell is what needs another try |
+| Buy nothing and cast, with a character that has the spell from the first test | By the community's notes the game asks for the mark and for nothing else. Then this is enough |
+| Buy Tibia's Summons (again) from Kale at the Church of Elleh, 100 runes, in the place of the throwing daggers | It now also sets event flag 60110, "function unlocked: spirits", as the bell does |
+| Take the Spirit Calling Bell from Kale (free, in the place of a note) | If only this helps, the game looks for the bell itself, and that check has to go from its code |
+| Use the Skeletal Militiaman Ashes (100 runes, in the place of the leather shield) | The same two skeletons, by the game's own way. If the ashes work and the spell does not, the spell is what needs another try |
+
+The Glintstone Staff is in the place of the torch (100 runes); neither it nor the spell needs any stats, and a cast costs 15 FP. Not checked: with the flag set, Renna may take the bell for given and not come with it and the Lone Wolf Ashes.
 
 - If it fails again, the log now shows why: the effects on the character at each cast, and which part of the game's code decides about summoning. **Such a log holds pieces of the game's code. Do not post it in public.**
 - With a mod on, the game uses the mods' own save (a copy of yours). Your save is not touched, and without the mod the game is as it was.

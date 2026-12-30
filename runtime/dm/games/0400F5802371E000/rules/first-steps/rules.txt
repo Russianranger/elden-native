@@ -5,8 +5,8 @@ name = First steps
 #
 # What the first test showed: the FP came back, and the spell was cast at our price three times, so the effect that asks for the spirits was there, but none came. The game refuses it
 # unless a summoning stone is in reach, which it marks on the player. Most likely it gives that mark only to one who has the Spirit Calling Bell, and a new character has none.
-# This time: the bell is for sale, the spell brings the mark with it, the staff gives it for as long as it is held, and the log tells which of them the game saw. Such a log holds pieces
-# of the game's code: not for the public.
+# The bell is not to be needed for our spell. So the spell brings the mark with it, the staff gives it for as long as it is held, and buying the spell switches on what getting the bell
+# does. The bell itself is only there to find out whether the game asks for it after all. The log tells which of these the game saw. It holds pieces of the game's code: not for the public.
 
 show calls 373                  # which of the game's code asks for the mark, for the effect that calls (357) and for the bell (event flag 60110)
 show calls 357
@@ -56,15 +56,31 @@ summonedEventFlagId = 0
 overwriteActivateRegionEntityId = 0
 warnRegionEntityId = 0
 
-# ---- Kale's stock: the bell, the spell, a staff and the ashes themselves (to tell the spell from the summoning when one of them does not work) ----
-[ShopLineupParam 100514]        # was: a note
-copy = 101802                   # the Twin Maiden Husks' offer of the Spirit Calling Bell, with what the game does when it is bought
-value = 0
-eventFlag_forRelease = 0
+# ---- Kale's stock: the spell, a staff, the ashes themselves (to tell the spell from the summoning when one of them does not work) and the bell ----
+# The spell is there twice, and only one of the two shows. A shop keeps what it has sold of a thing in event flags, the first of them on after the first sale. For the spell that is
+# 60110, "function unlocked: spirits", which the bell sets otherwise (the crafting kit is unlocked in the same way). Whoever has it on already gets the second one.
 [ShopLineupParam 100507]        # was: throwing daggers
 equipId = 5030
 equipType = 3
 value = 100
+mtrlId = -1
+eventFlag_forStock = 60110
+eventFlag_forRelease = 0
+sellQuantity = 1
+setNum = 1
+[ShopLineupParam 100500]        # was: a note
+equipId = 5030
+equipType = 3
+value = 100
+mtrlId = -1
+eventFlag_forStock = 0
+eventFlag_forRelease = 60110    # only shown while this is on
+sellQuantity = -1
+setNum = 1
+[ShopLineupParam 100514]        # was: a note
+equipId = 8158                  # the Spirit Calling Bell: the thing alone, it switches nothing on
+equipType = 3
+value = 0
 mtrlId = -1
 eventFlag_forStock = 0
 eventFlag_forRelease = 0
