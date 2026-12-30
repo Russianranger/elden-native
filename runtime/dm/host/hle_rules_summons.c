@@ -9,7 +9,7 @@
 #include "summons.h"
 
 #if defined(__ANDROID__)
-enum { S_KINDS = 8, S_OUT = 96, S_EF = 256, S_SEEN = 4096, S_WAYS = 5 };
+enum { S_KINDS = 8, S_OUT = 96, S_EF = 256, S_SEEN = 4096, S_WAYS = 5, S_PLACES = 128 };
 typedef struct {
     ru_deed d; int32_t group, cut; int on, own;                       // group: the trigger of its rows; cut: what its effect asks for in the game's own way now, -1: nothing; on: its effect is there; own: it can ask in that way
     int want, nkind, nold; int32_t kind[S_KINDS], old[S_KINDS];       // how many come; their character rows; the triggers their rows had before the rules
@@ -20,11 +20,11 @@ typedef struct { sm_chr c; double came, falls; } one_out;   // falls: since when
 typedef struct { uint64_t me, hp_at; int32_t row, hp; } one_seen;
 static const sm_form *g_form; static deed g_d[RU_DEEDS]; static int g_nd, g_show, g_rise, g_most; static const ru_mem *g_w; static ru_inst *g_x; static int g_nx; static int32_t g_was[256][2]; static int g_nwas;
 static struct { uint64_t world, player, me, all; sm_set set; sm_caller c; uint16_t spot; int tries, fit; double next; } g_at;
-static one_out g_out[S_OUT]; static int g_nout; static one_seen g_seen[S_SEEN]; static uint8_t g_room[16 << 10];
+static one_out g_out[S_OUT]; static int g_nout; static uint8_t g_place[S_PLACES * 0x10]; static uint32_t g_nplace; static one_seen g_seen[S_SEEN]; static uint8_t g_room[16 << 10];
 enum { C_NONE, C_GAME, C_ASK, C_WAIT };
-static struct { int st, direct, ikey, nkey, has_p; deed *q; double t0, t, asked; int32_t key[S_KINDS + 1]; float p[3]; } g_c;   // the call that is going on; t0: when it began, t: when this part of it did
+static struct { int st, direct, ikey, nkey, has_p, nleft, came; deed *q; double t0, t, asked; int32_t key[S_KINDS + 1]; float p[3]; uint64_t left[S_OUT]; } g_c;   // the call that is going on; t0: when it began, t: when this part of it did; left: those who have to be gone before it; came: how many of it have been seen at once
 static struct { deed *q; double t0, until; int32_t last, stone; double last_t; } g_a;   // afterwards: whether they stay; the last call the game carried out, and since when it is that; a stone for them where none is in reach
-static deed *g_queue[4]; static int g_nqueue, g_game_no, g_direct_no;
+static deed *g_queue[4]; static int g_nqueue, g_game_no, g_direct_no, g_works;   // game_no, direct_no: how often either way has failed; works: how often the second has brought somebody
 static struct { int32_t row, think; double t; } g_dead; static int g_ours;   // the last enemy that died; how many died by the player or one of the called, by the handle of who hit them last
 static int g_told[4];   // lines of the log so far: what is done, who comes and goes, who dies, what they take
 #define SAY(...) do { if (g_told[0] < 240) { g_told[0]++; LOG(__VA_ARGS__); } } while (0)
@@ -56,7 +56,7 @@ void rs_tables(const ru_mem *w, ru_inst *x, int nx) {   // the rules are in them
     g_w = w; g_x = x; g_nx = nx; ru_inst *b = tb("BuddyParam"), *e = tb("SpEffectParam"), *th = tb("NpcThinkParam"); if (!b) return;
     const pt_field *ft = ru_field(b->name, "triggerSpEffectId", 17), *fk = ru_field(b->name, "npcParamId", 10);
     for (int i = 0; i < g_nd; i++) {
-        deed *q = &g_d[i]; q->want = q->nkind = q->nold = 0; if (q->d.what != RU_CALL && q->d.what != RU_RISE) continue;
+        deed *q = &g_d[i]; q->want = q->nkind = q->nold = 0; q->put = 0; if (q->d.what != RU_CALL && q->d.what != RU_RISE) continue;
         q->group = q->d.what == RU_CALL ? q->d.to : get(b, q->d.to, "triggerSpEffectId", 0);
         for (uint32_t k = 0; k < b->t.rows; k++) {
             uint64_t row = ru_at(&b->t, k); int32_t id, kind; if ((int32_t)ru_val(w->m, row, ft) != q->group || (kind = (int32_t)ru_val(w->m, row, fk)) <= 0) continue;
@@ -97,12 +97,15 @@ static int is_of(const deed *q, int32_t row) { for (int i = 0; i < q->nkind; i++
 static int out_now(const deed *q, double from, double to) { int n = 0; for (int i = 0; i < g_nout; i++) n += !g_out[i].falls && (!q || is_of(q, g_out[i].c.row)) && g_out[i].came >= from && g_out[i].came < to; return n; }   // q: NULL all of them; from, to: when they came
 #define EVER 1e300
 static void out_step(double t) {
-    static uint8_t v[128 * 0x10]; static one_out was[S_OUT]; int nwas = g_nout; uint32_t n = g_at.set.n < 128 ? g_at.set.n : 128; if (!g_at.set.slots || pt_rd(g_w->m, g_at.set.slots, v, n * 0x10)) { g_nout = 0; return; }
+    static one_out was[S_OUT]; int nwas = g_nout; uint8_t *v = g_place; uint32_t n = g_nplace = g_at.set.n < S_PLACES ? g_at.set.n : S_PLACES; if (!g_at.set.slots || pt_rd(g_w->m, g_at.set.slots, v, n * 0x10)) { g_nplace = 0; g_nout = 0; return; }
     memcpy(was, g_out, sizeof was[0] * (size_t)nwas); g_nout = 0;
     for (uint32_t i = 0; i < n && g_nout < S_OUT; i++) {
         one_out o = {.came = t}; if (!sm_chr_at(g_w->m, g_form, pt_u64(v + i * 0x10), &o.c) || o.c.hp <= 0) continue;
         int k = 0; while (k < nwas && !(was[k].c.me == o.c.me && was[k].c.row == o.c.row)) k++;
-        if (k < nwas) { o.came = was[k].came; o.falls = was[k].falls; was[k].c.me = 0; if (o.falls && t - o.falls > 2.5 && o.c.hp > o.c.most / 4) o.falls = 0; }   // (skeletons get up again once)
+        if (k < nwas) {
+            o.came = was[k].came; o.falls = was[k].falls; was[k].c.me = 0; if (o.falls && t - o.falls > 2.5 && o.c.hp > o.c.most / 4) o.falls = 0;   // (skeletons get up again once)
+            if (o.falls && t - o.falls > 3 && dm_guest_heap_swap32(o.c.hp_at, (uint32_t)o.c.hp, 0)) SAY_OUT("rules: %.1f s: nothing has taken the last HP of %d: taken from here", t, o.c.row);
+        }
         else {
             sm_ef e[24]; char b[260] = ""; int m = sm_effects(g_w->m, g_form, o.c.me, e, 24), first = 1; for (int j = 0; j < g_nout; j++) first &= g_out[j].c.row != o.c.row;
             for (int j = 0; first && j < m; j++) ru_add(b, sizeof b, "%s%d", j ? " " : ", with ", e[j].id);
@@ -113,7 +116,7 @@ static void out_step(double t) {
     }
     for (int k = 0; k < nwas; k++) if (was[k].c.me) SAY_OUT("rules: %.1f s: %d is gone after %.0f s%s", t, was[k].c.row, t - was[k].came, was[k].falls ? ", as it was to" : "");
 }
-static int fall(one_out *o, double t) {   // to its last point of HP, the game's own effect on it takes that one (the file's: HP that wither)
+static int fall(one_out *o, double t) {   // to its last point of HP, the game's own effect on it takes that one (the file's: HP that wither), or out_step after a while
     for (int i = 0; i < 3 && !o->falls; i++) { int32_t hp = sm_i(g_w->m, o->c.hp_at, 0); if (hp <= 1 || dm_guest_heap_swap32(o->c.hp_at, (uint32_t)hp, 1)) o->falls = t; }
     return o->falls > 0;
 }
@@ -156,19 +159,24 @@ static void c_done(double t, const char *how) {
     static int told; int n = out_now(g_c.q, g_c.t0, EVER); SAY("rules: %.1f s: group %d: %d of %d have come%s, %.1f s after the spell; %d are out", t, g_c.q->group, n, g_c.q->want, how, t - g_c.t0, out_now(NULL, 0, EVER));
     if (n && !g_at.spot && g_c.has_p && g_at.c.ask && (g_at.spot = sm_spot_in(g_w->m, g_at.c.at, (uint16_t)(g_at.c.ask + 0x40), 0x180, g_c.p))) SAY("rules: the called ones: where they appear is noted at +%#x", g_at.spot);
     if (told++ < 3 && g_at.c.at) bytes_out("what calls them", g_at.c.at, 0x180);
-    if (n && g_c.direct) { g_a.q = g_c.q; g_a.t0 = g_c.t0; g_a.until = t + 4; }
+    if (g_c.came && g_c.direct) { g_works++; g_direct_no = 0; g_a.q = g_c.q; g_a.t0 = g_c.t0; g_a.until = t + 4; }
     g_c.st = C_NONE;
 }
+static void c_no(void) { if (!g_works) g_direct_no++; }   // twice, and it is left alone; not where it is known to work: then it was something else
+static int still_there(void) { int n = 0; for (uint32_t i = 0; i < g_nplace; i++) for (int k = 0; k < g_c.nleft; k++) n += pt_u64(g_place + i * 0x10) == g_c.left[k]; return n; }
+static int go(one_out *o, double t) { int k = fall(o, t); if (k && g_c.nleft < S_OUT) g_c.left[g_c.nleft++] = o->c.me; return k; }
 static void c_ask(double t, int only_old) {
     g_c.st = C_ASK; g_c.direct = 1; g_c.t = t; g_c.asked = 0; g_c.ikey = g_c.nkey = 0; if (!only_old) g_c.key[g_c.nkey++] = g_c.q->group;
     for (int i = 0; i < g_c.q->nold && g_c.nkey <= S_KINDS; i++) if (sm_group(g_w->m, g_at.c.at, g_c.q->old[i])) g_c.key[g_c.nkey++] = g_c.q->old[i];   // the game has sorted its groups before the rules were in the table: these rows are still called by what they were
     if (!g_c.nkey) g_c.st = C_WAIT;
 }
 static void call_begin(deed *q, double t) {
-    one_out *o; g_c.q = q; g_c.t0 = q->fired; g_c.t = t; g_c.direct = 0; g_c.has_p = sm_spot(g_w->m, g_form, g_at.player, g_c.p);
+    one_out *o; g_c.q = q; g_c.t0 = q->fired; g_c.t = t; g_c.direct = g_c.nleft = g_c.came = 0; g_c.has_p = sm_spot(g_w->m, g_form, g_at.player, g_c.p);
+    int most = g_at.set.n && (!g_most || g_most > (int)g_at.set.n) ? (int)g_at.set.n : g_most;   // no more than the game has places for
+    for (uint32_t i = 0; i < g_nplace && g_c.nleft < S_OUT; i++) { sm_chr c; if (sm_chr_at(g_w->m, g_form, pt_u64(g_place + i * 0x10), &c) && c.hp <= 0 && is_of(q, c.row)) g_c.left[g_c.nleft++] = c.me; }   // its dead who still lie there
     int there = out_now(q, 0, g_c.t0), others = out_now(NULL, 0, g_c.t0) - there, ask = g_at.c.ask && g_direct_no < 2, game = q->own && q->cut == q->group && !others && !there;   // (its effect has asked in the game's way, with nobody out)
-    while (ask && !game && (o = weakest(q, 0, g_c.t0)) && fall(o, t)) { }   // the group is called anew
-    while (ask && !game && g_most && out_now(NULL, 0, EVER) + q->want > g_most && (o = weakest(NULL, 0, g_c.t0)) && fall(o, t)) { }
+    while (ask && !game && (o = weakest(q, 0, g_c.t0)) && go(o, t)) { }   // the group is called anew
+    while (ask && !game && most && out_now(NULL, 0, EVER) + q->want > most && (o = weakest(NULL, 0, g_c.t0)) && go(o, t)) { }
     if (q->d.what == RU_RISE && !game) rise_put(q);
     SAY("rules: %.1f s: %d on the player: group %d, %d of them (%d of it were out, %d others): %s", t, q->d.effect, q->group, q->want, there, others, game ? "the game's own way first" : ask ? "asked for directly" : "the game's own way alone");
     if (game) g_c.st = C_GAME; else if (ask) c_ask(t, 0); else g_c.st = C_WAIT;
@@ -178,34 +186,41 @@ static int32_t any_stone(void) {   // one the game has, by its ID in the map, fo
     for (uint32_t k = 0; f && k < x->t.rows; k++) { double id = ru_val(g_w->m, ru_at(&x->t, k), f); if (id > 0 && id < 2147483648.0) return (int32_t)id; }
     return 0;
 }
+static int again(deed *q, double t) {   // they were sent away as soon as they came: once more, with a stone to be at. 1: it will be
+    if (g_a.stone || !(g_a.stone = any_stone())) return 0;
+    SAY("rules: %.1f s: they were gone again at once: called once more, as if at stone %d", t, g_a.stone); q->fired = t; if (g_nqueue == 4) g_nqueue--;
+    memmove(g_queue + 1, g_queue, sizeof g_queue[0] * (size_t)g_nqueue++); g_queue[0] = q; return 1;
+}
 static void call_step(double t) {
     const pt_mem *m = g_w->m; uint64_t at = g_at.c.ask ? g_at.c.at + g_at.c.ask : 0; int32_t last = sm_i(m, at ? at + 4 : 0, -1); if (last != g_a.last) { g_a.last = last; g_a.last_t = t; }
-    if (g_a.q && t < g_a.until && !g_a.stone && !out_now(g_a.q, g_a.t0, EVER) && g_c.st == C_NONE && (g_a.stone = any_stone())) {   // sent away at once: with a stone to be at, once more
-        SAY("rules: %.1f s: they were gone again at once: called once more, as if at stone %d", t, g_a.stone); g_a.q->fired = t; if (g_nqueue < 4) g_queue[g_nqueue++] = g_a.q; g_a.q = NULL;
-    }
+    if (g_a.q && t < g_a.until && g_c.st == C_NONE && !out_now(g_a.q, g_a.t0, EVER) && again(g_a.q, t)) g_a.q = NULL;
     if (g_c.st == C_NONE) { if (g_nqueue) { deed *q = g_queue[0]; memmove(g_queue, g_queue + 1, sizeof g_queue[0] * (size_t)--g_nqueue); call_begin(q, t); } return; }
-    int n = out_now(g_c.q, g_c.t0, EVER), ask = at && g_direct_no < 2; double d = t - g_c.t;
+    int n = out_now(g_c.q, g_c.t0, EVER), ask = at && g_direct_no < 2; double d = t - g_c.t; if (n > g_c.came) g_c.came = n;
     if (g_c.st == C_GAME) {
         int32_t now = sm_i(m, at, -1); if (n || (last == g_c.q->group && g_a.last_t >= g_c.t0 - 0.3)) { g_c.st = C_WAIT; g_c.t = t; return; }
-        if (d < (!ask || now == g_c.q->group ? 6 : sm_i(m, at + 0x18, 0) ? 2.5 : 0.8)) return;   // (without a stone in reach it is not to be expected)
+        if (d < (!ask || now == g_c.q->group ? 6 : sm_i(m, at + 0x18, 0) > 0 ? 2.5 : 0.8)) return;   // (without a stone in reach it is not to be expected)
         g_game_no++; SAY("rules: %.1f s: the game has not taken the call (waiting %d, last %d, stone in reach %d)", t, now, last, sm_i(m, at ? at + 0x18 : 0, 0));
         if (ask) c_ask(t, 0); else c_done(t, "");
     } else if (g_c.st == C_ASK) {
         int32_t now = sm_i(m, at, 0), key = g_c.key[g_c.ikey];
         if (g_c.asked) {
             if (now != key) { g_c.asked = 0; if (++g_c.ikey == g_c.nkey) { g_c.st = C_WAIT; g_c.t = t; } return; }   // taken
-            if (t - g_c.asked < 3) return;
-            dm_guest_heap_swap32(at, (uint32_t)key, 0xffffffffu); g_direct_no++; SAY("rules: %.1f s: the call for %d was not taken in 3 s: withdrawn", t, key); bytes_out("what calls them", g_at.c.at, 0x180); c_done(t, ""); return;
+            if (t - g_c.asked < (g_works || t - g_a.last_t < 12 ? 12 : 4)) return;   // (it may still be busy with the one before)
+            dm_guest_heap_swap32(at, (uint32_t)key, 0xffffffffu); c_no(); SAY("rules: %.1f s: the call for %d was not taken in %.0f s: withdrawn", t, key, t - g_c.asked); bytes_out("what calls them", g_at.c.at, 0x180); c_done(t, ""); return;
         }
-        if (now != -1) { if (d > 5) { g_direct_no++; SAY("rules: %.1f s: another call waits there (%d)", t, now); c_done(t, ""); } return; }
-        int32_t stone = sm_i(m, at + 0x18, 0), own = sm_i(m, at + 0x1c, 0); if (!own && stone <= 0) stone = g_a.stone; if (!own && stone > 0) dm_guest_heap_swap32(at + 0x1c, 0, (uint32_t)stone);
+        if (g_c.nleft) { if (d < 6 && still_there()) return; g_c.nleft = 0; g_c.t = t; return; }   // first those go who have to: the game keeps one character for each row of a group
+        if (now != -1) { if (d > 8) { c_no(); SAY("rules: %.1f s: another call waits there (%d)", t, now); c_done(t, ""); } return; }
+        int32_t stone = sm_i(m, at + 0x18, 0), own = sm_i(m, at + 0x1c, 0); if (own <= 0 && stone <= 0) stone = g_a.stone; if (own <= 0 && stone > 0) dm_guest_heap_swap32(at + 0x1c, (uint32_t)own, (uint32_t)stone);
+        g_c.has_p = sm_spot(m, g_form, g_at.player, g_c.p);
         for (int i = 0; g_at.spot && g_c.has_p && i < 3; i++) { uint32_t v; memcpy(&v, &g_c.p[i], 4); dm_guest_heap_swap32(g_at.c.at + g_at.spot + (uint64_t)i * 4, (uint32_t)sm_i(m, g_at.c.at + g_at.spot + (uint64_t)i * 4, 0), v); }
-        if (dm_guest_heap_swap32(at, 0xffffffffu, (uint32_t)key)) g_c.asked = t; else if (d > 5) { g_direct_no++; SAY("rules: %.1f s: the call cannot be written", t); c_done(t, ""); }
+        if (dm_guest_heap_swap32(at, 0xffffffffu, (uint32_t)key)) g_c.asked = t; else if (d > 5) { c_no(); SAY("rules: %.1f s: the call cannot be written", t); c_done(t, ""); }
     } else {   // on their way: the game loads what they look like first
-        if (n >= g_c.q->want) { if (g_c.direct) g_direct_no = 0; c_done(t, g_c.direct ? ", asked for directly" : " in the game's own way"); return; }
+        if (!n && g_c.came && g_c.direct && d > 1 && again(g_c.q, t)) { g_c.st = C_NONE; return; }
+        if (n >= g_c.q->want) { c_done(t, g_c.direct ? ", asked for directly" : " in the game's own way"); return; }
         if (!g_c.direct && ask && n && d > 3 && g_c.q->nold) { int k = 0; for (int i = 0; i < g_c.q->nold; i++) k += sm_group(m, g_at.c.at, g_c.q->old[i]) != 0; if (k) { SAY("rules: %.1f s: %d of %d: the others are still in groups of their own, asked for directly", t, n, g_c.q->want); c_ask(t, 1); return; } }
-        if (d < 8) return;
-        if (!n && g_c.direct) { g_direct_no++; bytes_out("what calls them", g_at.c.at, 0x180); }
+        double came = 0; for (int i = 0; i < g_nout; i++) if (is_of(g_c.q, g_out[i].c.row) && g_out[i].came > came) came = g_out[i].came;
+        if (n ? t - came < 4 || d < 4 : d < 9) return;   // (some, and no more for a while: the next spell need not wait)
+        if (!n && g_c.direct) { c_no(); bytes_out("what calls them", g_at.c.at, 0x180); }
         c_done(t, "");
     }
 }
@@ -218,7 +233,7 @@ void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]) {
     static int32_t last[2]; if (!rs_on() || !g_nx || !g_w || (!player && !g_at.player)) return;
     if (!player || world != g_at.world || player != g_at.player) {   // away, or in another world
         if (g_c.st) g_c.st = C_NONE;
-        g_nout = g_nqueue = 0; g_a.q = NULL; last[0] = last[1] = 0; memset(&g_at, 0, sizeof g_at); memset(g_seen, 0, sizeof g_seen); for (int i = 0; i < g_nd; i++) g_d[i].on = 0;
+        g_nout = g_nqueue = g_direct_no = 0; g_a.q = NULL; last[0] = last[1] = 0; memset(&g_at, 0, sizeof g_at); memset(g_seen, 0, sizeof g_seen); for (int i = 0; i < g_nd; i++) g_d[i].on = 0;
         if (!player) return;
         g_at.world = world; g_at.player = player; g_at.next = t + 1; uint8_t b[8]; if (!pt_rd(g_w->m, player + g_form->handle, b, 8)) g_at.me = pt_u64(b);
     }
