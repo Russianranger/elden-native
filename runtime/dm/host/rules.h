@@ -8,7 +8,7 @@
 //   copy = 5000                  the whole of another row over this one, as that one is now; the lines below then change it
 //   mp = 18                      a field of that row and its new value; a line's words after # are a note
 //   drawDist *= 0.8              the game's value times this one; <= 600 no more than this, >= 5 no less
-//   refId2-10 = -1               several fields of one name, by their numbers
+//   refId2-10 = -1               several fields of one name, by their numbers (lotItemNum02-08 where they are written with a zero)
 //   iconId = row 215000          what the same field of another row holds, as it is now; refId1 = Magic 5010 refId2: any field of any row of a table named here
 //   difference = 100 200         what the second of these rows has other than the first, this one gets as well: a thing is changed as the game itself has changed another
 //   [Text EquipParamGoods 4900]  what the player reads about a thing: name = ..., info = ..., caption = ... (\n: a new line). It takes the place of the words there and is no longer than they are
@@ -19,6 +19,7 @@
 //   fall 7240 = 136610000        one of them with this NpcParam row falls, the weakest (0: whoever is)
 //   share 7250 = 25              while it is there: this percent of the HP the player loses is lost by them as well, each its part
 //   most = 20                    no more of them than this at a time
+//   level = intelligence + faith : 24 104   how strong they come, by these attributes of the character together (or "level", its own): the game has eleven steps for them, the first up to 24, the last from 104
 //   show                         what the game keeps about them, for the log
 // Asking the log, which changes nothing:
 //   show tables                  before the first [ ], as the next four: every rule table the game has
@@ -26,6 +27,7 @@
 //   show code 0x1834a58          the piece of the game's code around this place of main
 //   show calls 373               where that code hands this number to something
 //   show uses 0x1eb90            the functions that reach this far into an object
+//   show work 20 30              where the time of the game's main thread goes: 20 seconds of it, beginning when the player has been in the world for 30; under [summons], when 30 of them are out
 //   show memory 0x4623660 0x190 0x20 : 64    bytes of the game's memory: from a place of main along pointers, each step added to the address read there, once the player is there
 //   show effects                 under [player]: the effects on the player as they come and go
 //   show                         the row's values as the game has them (before any change); of [table *] the most frequent ones, or of a short table each row's
@@ -59,11 +61,13 @@ typedef struct { uint8_t what, n; uint16_t line, bytes; uint64_t v[RU_CHAIN]; } 
 typedef struct { char name[48]; int8_t level[RU_LEVELS]; int nsw; struct { char name[40], value[24]; } sw[RU_SWITCHES]; } ru_turn;   // level: -1 the game's own
 enum { RU_CALL, RU_RISE, RU_FALL, RU_SHARE };
 typedef struct { uint8_t what; uint16_t line; int32_t effect, to, with; } ru_deed;   // to: the group, the BuddyParam row, the character's row, the percent; with: the NpcThinkParam row that is there for it
+enum { RU_STATS = 9 };
+static const char *const ru_stats[RU_STATS] = {"vigor", "mind", "endurance", "strength", "dexterity", "intelligence", "faith", "arcane", "level"};   // in the order the game keeps them
 enum { RU_NAME, RU_INFO, RU_CAPTION };
 typedef struct { uint8_t table, kind; uint16_t line, n; int32_t id; uint32_t at; } ru_text;   // n bytes of UTF-8 at this place of words
 typedef struct {
     ru_op *op; ru_ask *ask; ru_turn *turn; ru_text *text; char *words; int n, nask, nturn, ntext, ndeed, bad; uint32_t nwords;   // room for RU_OPS, RU_ASKS, RU_TURNS, RU_TEXTS and RU_WORDS bytes
-    uint8_t tables, quality, effects, spirits; int most; double fp_regen, fp_wait, hold, begin; char name[96], replaces[96]; ru_deed deed[RU_DEEDS];
+    uint8_t tables, quality, effects, spirits; uint16_t lv_of; int most, lv_lo, lv_hi, work[2], crowd[2]; double fp_regen, fp_wait, hold, begin; char name[96], replaces[96]; ru_deed deed[RU_DEEDS];
     void (*say)(void *ctx, const char *text); void *ctx;
 } ru_set;
 static void ru_say(const ru_set *s, const char *fmt, ...) { char b[400]; va_list a; if (!s->say) return; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); s->say(s->ctx, b); }
@@ -100,12 +104,24 @@ static int ru_other(ru_op *o, const char *v, size_t n) {   // "Magic 5010 refId1
     if (c != 3 || (t = ru_table_at(w[0], k[0])) < 0 || !ru_id(w[1], k[1], &o->other) || !(o->g = ru_field(t, w[2], k[2]))) return 0;
     o->from = (uint8_t)(t + 1); return 1;
 }
+static int ru_work(const char *l, size_t k, int to[2], int most) {   // "work 20 30": 1 taken, 0 another line, -1 wrong
+    const char *w[2], *p; size_t n, kw[2]; int32_t a, b; if (!(p = ru_after(l, k, "work", &n))) return 0;
+    if (ru_words(p, n, w, kw, 2) != 2 || !ru_id(w[0], kw[0], &a) || !ru_id(w[1], kw[1], &b) || a < 1 || a > 60 || b < 1 || b > most) return -1;
+    to[0] = a; to[1] = b; return 1;
+}
 static int ru_deeds(ru_set *s, const char *l, size_t k, int line) {   // a line under [summons]: 1 taken
     static const char *const word[] = {"call", "rise", "fall", "share"}; const char *eq = memchr(l, '=', k), *q = NULL, *w[2]; size_t n, m, kw[2]; ru_deed d = {.line = (uint16_t)line}; int32_t v;
     if (ru_is(l, k, "show")) return s->spirits = 1;
+    if ((q = ru_after(l, k, "show", &n))) return ru_work(q, n, s->crowd, 60) > 0;
     if (!eq) return 0;
     int c = ru_words(eq + 1, (size_t)(l + k - eq - 1), w, kw, 2);
     if ((q = ru_after(l, k, "most", &n)) && q == eq) { if (c != 1 || !ru_id(w[0], kw[0], &v) || v < 1 || v > 60) return 0; s->most = v; return 1; }
+    if ((q = ru_after(l, k, "level", &n)) && q == eq) {
+        const char *e = l + k, *to = memchr(eq, ':', (size_t)(e - eq)), *a = eq + 1; uint16_t of = 0; int32_t hi; if (!to) return 0;
+        while (a < to) { const char *plus = memchr(a, '+', (size_t)(to - a)), *z = plus ? plus : to; int i = 0; a = ru_trim(a, z, &m); while (i < RU_STATS && !ru_is(a, m, ru_stats[i])) i++; if (i == RU_STATS) return 0; of |= (uint16_t)(1u << i); a = z + 1; }
+        if (!of || ru_words(to + 1, (size_t)(e - to - 1), w, kw, 2) != 2 || !ru_id(w[0], kw[0], &v) || !ru_id(w[1], kw[1], &hi) || v < 0 || hi <= v || hi > 2000) return 0;
+        s->lv_of = of; s->lv_lo = v; s->lv_hi = hi; return 1;
+    }
     for (q = NULL; d.what < 4 && !(q = ru_after(l, k, word[d.what], &n)); ) d.what++;
     if (!q || q >= eq) return 0;
     q = ru_trim(q, eq, &m); if (!ru_id(q, m, &d.effect) || d.effect <= 0 || c != (d.what == RU_RISE ? 2 : 1) || !ru_id(w[0], kw[0], &d.to) || (c == 2 && (!ru_id(w[1], kw[1], &d.with) || d.with <= 0))) return 0;
@@ -122,7 +138,7 @@ static int ru_writes(ru_set *s, int table, int32_t id, int kind, const char *v, 
 static int ru_parse(ru_set *s, const char *text, size_t n) {
     enum { TOP, PLAYER, SUMMONS, TEXT, ROWS, SKIP }; static const char *const texts[] = {"name", "info", "caption"};
     const char *p = text, *end = text + n; int in = TOP, table = -1, all = 0, line = 0, form = 0, turn = 0; int32_t row = 0;
-    s->n = s->nask = s->nturn = s->ntext = s->ndeed = s->bad = s->most = 0; s->nwords = 0; s->tables = s->quality = s->effects = s->spirits = 0; s->fp_regen = s->fp_wait = s->hold = 0; s->begin = 25; s->name[0] = s->replaces[0] = 0;
+    s->n = s->nask = s->nturn = s->ntext = s->ndeed = s->bad = s->most = s->lv_lo = s->lv_hi = 0; s->lv_of = 0; memset(s->work, 0, sizeof s->work); memset(s->crowd, 0, sizeof s->crowd); s->nwords = 0; s->tables = s->quality = s->effects = s->spirits = 0; s->fp_regen = s->fp_wait = s->hold = 0; s->begin = 25; s->name[0] = s->replaces[0] = 0;
     if (n >= 3 && !memcmp(p, "\xef\xbb\xbf", 3)) p += 3;
     for (const char *nl; p < end; p = nl + 1) {
         nl = memchr(p, '\n', (size_t)(end - p)); if (!nl) nl = end;
@@ -161,7 +177,7 @@ static int ru_parse(ru_set *s, const char *text, size_t n) {
         if (in == SUMMONS) { if (!ru_deeds(s, l, k, line)) { ru_say(s, "line %d: [summons] does not know \"%.*s\"", line, (int)k, l); s->bad++; } continue; }
         q = ru_after(l, k, "show", &kv);
         if (q && !turn && in != ROWS && in != TEXT) {   // (with nothing open: about the game as a whole; under [player]: the effects)
-            int r = 0; if (in == PLAYER) r = ru_is(q, kv, "effects") ? (s->effects = 1) : -1; else if (ru_is(q, kv, "tables")) r = s->tables = 1; else if (ru_is(q, kv, "quality")) r = s->quality = 1; else r = ru_asked(s, q, kv, line);
+            int r = 0; if (in == PLAYER) r = ru_is(q, kv, "effects") ? (s->effects = 1) : -1; else if (ru_is(q, kv, "tables")) r = s->tables = 1; else if (ru_is(q, kv, "quality")) r = s->quality = 1; else if (!(r = ru_work(q, kv, s->work, 600))) r = ru_asked(s, q, kv, line);
             if (r <= 0) { ru_say(s, "line %d: show what? \"%.*s\"", line, (int)k, l); s->bad++; }
             continue;
         }
@@ -183,11 +199,11 @@ static int ru_parse(ru_set *s, const char *text, size_t n) {
         if (kn > 1 && what == RU_SET && in == ROWS) { how = name[kn - 1] == '*' ? RU_TIMES : name[kn - 1] == '<' ? RU_MOST : name[kn - 1] == '>' ? RU_LEAST : RU_IS; if (how) name = ru_trim(name, name + kn - 1, &kn); }
         ru_op o = {.table = (uint8_t)(in == ROWS ? table : 0), .all = (uint8_t)all, .what = (uint8_t)what, .how = (uint8_t)how, .turn = (uint8_t)turn, .line = (uint16_t)line, .row = row};
         // the field, or several by their numbers: refId2-10
-        int first = 0, last = 0, many = 0; size_t base = kn; char fname[64];
+        int first = 0, last = 0, many = 0, wide = 1; size_t base = kn; char fname[64];
         if (in == ROWS) {
             size_t d = kn; while (d && name[d - 1] >= '0' && name[d - 1] <= '9') d--;
-            if (d > 1 && d < kn && name[d - 1] == '-') { base = d - 1; while (base && name[base - 1] >= '0' && name[base - 1] <= '9') base--; many = base < d - 1 && kn - d < 4 && d - 1 - base < 4; if (many) { first = atoi(name + base); last = atoi(name + d); many = last > first && base < 48; } }
-            if (many) { snprintf(fname, sizeof fname, "%.*s%d", (int)base, name, first); o.f = ru_field(table, fname, strlen(fname)); } else o.f = ru_field(table, name, kn);
+            if (d > 1 && d < kn && name[d - 1] == '-') { base = d - 1; while (base && name[base - 1] >= '0' && name[base - 1] <= '9') base--; many = base < d - 1 && kn - d < 4 && d - 1 - base < 4; if (many) { first = atoi(name + base); last = atoi(name + d); many = last > first && base < 48; if (name[base] == '0') wide = (int)(d - 1 - base); } }
+            if (many) { snprintf(fname, sizeof fname, "%.*s%0*d", (int)base, name, wide, first); o.f = ru_field(table, fname, strlen(fname)); } else o.f = ru_field(table, name, kn);
         }
         int row_op = in == ROWS && what == RU_SET && !o.f ? ru_is(name, kn, "copy") ? RU_COPY : ru_is(name, kn, "difference") ? RU_DIFF : 0 : 0, number = ru_number(v, kv, &x);
         if (row_op) {
@@ -208,7 +224,7 @@ static int ru_parse(ru_set *s, const char *text, size_t n) {
         if (!o.f) { ru_say(s, "line %d: %s has no field %.*s (or none known here yet)", line, ru_tables[table].name, (int)kn, name); s->bad++; continue; }
         if (what == RU_WHICH) many = 0;
         for (int i = first; i <= (many ? last : first); i++) {
-            uint8_t b[4] = {0}; if (many) { snprintf(fname, sizeof fname, "%.*s%d", (int)base, name, i); o.f = ru_field(table, fname, strlen(fname)); }
+            uint8_t b[4] = {0}; if (many) { snprintf(fname, sizeof fname, "%.*s%0*d", (int)base, name, wide, i); o.f = ru_field(table, fname, strlen(fname)); }
             if (s->n == RU_OPS) { ru_say(s, "line %d: more than %d values, the rest is left out", line, RU_OPS); s->bad++; return form; }
             if (!o.f) { ru_say(s, "line %d: %s has no field %s (or none known here yet)", line, ru_tables[table].name, fname); s->bad++; break; }
             if (same == 2) o.g = o.f;
@@ -308,12 +324,12 @@ static int ru_add(char *b, size_t cap, const char *fmt, ...) { size_t k = strlen
 static double ru_val(const pt_mem *m, uint64_t row, const pt_field *f) { uint8_t b[4] = {0}; (void)pt_rd(m, row + f->at, b, (size_t)pt_width(f->kind)); return pt_get(f, b); }
 static const char *ru_num(char *b, size_t n, double v) { snprintf(b, n, v == floor(v) && fabs(v) < 1e15 ? "%.0f" : "%g", v); return b; }   // an ID whole, a rate short
 enum { RU_SHORT = 32 };   // a table of up to so many rows is shown row by row
-// One row's values: its zeros are not named, its fields that say "none" (-1) come last
+// One row's values: its zeros are not named, nor the rates of 1, which change nothing; its fields that say "none" (-1) come last
 static void ru_show_row(const ru_set *s, const pt_mem *m, const ru_inst *x, const char *name, int32_t id, uint64_t row) {
     char b[340], none[340] = "", v[80], z[40]; snprintf(b, sizeof b, "%s %d:", name, id); size_t head = strlen(b);
     for (int f = 0; f < RU_FIELDS; f++) {
-        const pt_field *q = &ru_fields[f]; if (strcmp(q->table, ru_tables[x->name].name)) continue;
-        double y = ru_val(m, row, q); if (!y) continue; if (y == -1) { ru_add(none, sizeof none, " %s", q->name); continue; }
+        const pt_field *q = &ru_fields[f]; if (!ru_has(x->name, q)) continue;
+        size_t nl = strlen(q->name); double y = ru_val(m, row, q); if (!y || (y == 1 && nl > 4 && !strcmp(q->name + nl - 4, "Rate"))) continue; if (y == -1) { ru_add(none, sizeof none, " %s", q->name); continue; }
         snprintf(v, sizeof v, " %s %s", q->name, ru_num(z, sizeof z, y)); if (strlen(b) + strlen(v) + 1 > sizeof b) { ru_say(s, "%s", b); b[head] = 0; } ru_add(b, sizeof b, "%s", v);
     }
     ru_say(s, "%s", b); if (none[0]) ru_say(s, "%s %d: none (-1):%s", name, id, none);
@@ -321,7 +337,7 @@ static void ru_show_row(const ru_set *s, const pt_mem *m, const ru_inst *x, cons
 static void ru_show_all(const ru_set *s, const pt_mem *m, const ru_inst *x, const char *name) {   // the three values most rows have, of each field (looked for among those of the first 512)
     char b[340], z[40]; const pt_table *t = &x->t; snprintf(b, sizeof b, "%s, %u rows:", name, t->rows); size_t head = strlen(b); double *col = malloc(t->rows * sizeof *col); if (!col) return;
     for (int f = 0; f < RU_FIELDS; f++) {
-        const pt_field *q = &ru_fields[f]; char v[160]; double top[3] = {0}; uint32_t many[3] = {0}, left = t->rows; if (strcmp(q->table, ru_tables[x->name].name)) continue;
+        const pt_field *q = &ru_fields[f]; char v[160]; double top[3] = {0}; uint32_t many[3] = {0}, left = t->rows; if (!ru_has(x->name, q)) continue;
         for (uint32_t k = 0; k < t->rows; k++) col[k] = ru_val(m, ru_at(t, k), q);
         for (int r = 0; r < 3; r++) for (uint32_t k = 0; k < t->rows && k < 512; k++) {
             uint32_t c = 0; if ((r > 0 && col[k] == top[0]) || (r > 1 && col[k] == top[1])) continue;

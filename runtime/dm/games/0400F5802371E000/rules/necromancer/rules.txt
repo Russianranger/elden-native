@@ -1,8 +1,9 @@
 rules 1
 name = Necromancer
 replaces = First steps
-# The dead as a way to play, first test (docs/reference/rules.md): four groups that can be out at the same time, a price while they are, a pact, a jewel, a sacrifice, foes that rise again, and a
-# curse that works on bosses. Kale at the Church of Elleh has all of it, for nothing and without demands on stats: how strong it is and where it is found comes later.
+# The dead as a way to play (docs/reference/rules.md): four groups that can be out at the same time, a price while they are, a pact, a jewel, a sacrifice, foes that rise again, and a curse that
+# works on bosses. The dead grow with the character's intelligence and faith, and the spells lie where the game keeps its dead. For a test there is a second file, necromancer-stock: with it
+# Kale at the Church of Elleh has everything for nothing, and nothing makes demands on stats.
 # Names, numbers and texts are our own. What a line copies is the game's own row, in its memory: nothing of it is in this file.
 # The log of a run holds pieces of the game's code: it is for the one who works on this, not for the public.
 
@@ -10,6 +11,7 @@ show calls 357                  # which of the game's code handles the effect th
 show calls 373
 show calls 60110
 show uses 0x1ebc0               # and which works with what calls them
+show work 20 30                 # where the main thread's time goes without them
 
 [player]
 fp_regen = 1                    # percent of the whole FP bar a second
@@ -18,7 +20,9 @@ show effects
 
 [summons]
 show
+show work 20 8                  # and with eight or more of them out
 most = 20                       # with a twenty-first the weakest falls
+level = intelligence + faith : 24 104   # as strong as the game's own ashes would be with +0 (24 of both together or less) up to +10 (from 104), a step for every 8
 call 7210 = 215000              # Shambling Horde
 call 7220 = 213000              # Bone Archers
 call 7230 = 212000              # Barrow Guard
@@ -261,39 +265,46 @@ stateInfo = 0
 effectEndurance = 3
 motionInterval = 60
 changeHpRate = 25
-[Magic 5020]                    # Fia's Mist, for the test without its demands
+[Magic 5020]                    # Fia's Mist
 mp = 16
-requirementIntellect = 0
-requirementFaith = 0
-requirementLuck = 0
 
 # ---- The spells: Tibia's Summons is the pattern, the others take the places of spells a necromancer can do without ----
 [Magic 5030]                    # Barrow Guard
 mp = 18
 stamina = 15
-requirementIntellect = 0
-requirementFaith = 0
+requirementIntellect = 14
+requirementFaith = 12
 requirementLuck = 0
 refCategory1 = 2                # 0 an attack, 1 a projectile, 2 an effect on the caster
 refId1 = 7230
 refId2-10 = -1
 [Magic 4910]                    # Shambling Horde, was Briars of Punishment
 copy = 5030
+requirementIntellect = 10
+requirementFaith = 10
 mp = 22
 refId1 = 7210
 [Magic 4900]                    # Bone Archers, was Briars of Sin
 copy = 5030
+requirementIntellect = 18
+requirementFaith = 14
 refId1 = 7220
 [Magic 5110]                    # Grave Champions, was Great Oracular Bubble
 copy = 5030
+requirementIntellect = 32
+requirementFaith = 24
 mp = 30
 refId1 = 7240
 [Magic 4480]                    # Rise, was Lucidity
 copy = 5030
+requirementIntellect = 24
+requirementFaith = 18
 mp = 14
 refId1 = 7250
 [Magic 4460]                    # Pact of the Grave, was Scholar's Armament
 copy = 5030
+requirementIntellect = 20
+requirementFaith = 16
 mp = 15
 refId1 = 102006
 [Bullet 10490000]               # Last Offering's: the first projectile of Explosive Ghostflame, with our mark for the caster
@@ -303,8 +314,8 @@ spEffectIDForShooter = 1447000
 copy = 5010
 mp = 9
 stamina = 15
-requirementIntellect = 0
-requirementFaith = 0
+requirementIntellect = 12
+requirementFaith = 10
 requirementLuck = 0
 refCategory1 = 1
 refId1 = 10490000
@@ -319,65 +330,43 @@ overwriteActivateRegionEntityId = 0
 warnRegionEntityId = 0
 
 [EquipParamWeapon 33000000]     # Glintstone Staff
-properStrength = 0
-properAgility = 0
-properMagic = 0
-properFaith = 0
-properLuck = 0
 residentSpEffectId = 1448001
 [EquipParamAccessory 1190]      # Gravebound Knot, was Prince of Death's Pustule, whose own gift stays
 residentSpEffectId4 = 7260
 
-# ---- Kale's stock, all of it free ----
-# What is found opens what can be learned: here a Deathroot. A shop counts what it has sold of a thing in event flags, the first of them is on after the first sale. For the Deathroot that is
-# 60110, "function unlocked: spirits", which is what getting the Spirit Calling Bell switches on; the Grave Champions are there while it is on. Whoever has the bell has them at once.
-[ShopLineupParam 100520]
-equipId = 2090                  # Deathroot
-equipType = 3
-value = 0
-mtrlId = -1
-eventFlag_forStock = 60110
-eventFlag_forRelease = 0
-sellQuantity = 1
-setNum = 1
-[ShopLineupParam 100507]
-copy = 100520
-equipId = 4910                  # Shambling Horde
-eventFlag_forStock = 0
-sellQuantity = -1
-[ShopLineupParam 100514]
-copy = 100507
-equipId = 4900                  # Bone Archers
-[ShopLineupParam 100515]
-copy = 100507
-equipId = 5030                  # Barrow Guard
-[ShopLineupParam 100516]
-copy = 100507
-equipId = 5110                  # Grave Champions
-eventFlag_forRelease = 60110
-[ShopLineupParam 100517]
-copy = 100507
-equipId = 4460                  # Pact of the Grave
-[ShopLineupParam 100518]
-copy = 100507
-equipId = 4470                  # Last Offering
-[ShopLineupParam 100519]
-copy = 100507
-equipId = 4480                  # Rise
-[ShopLineupParam 100500]
-copy = 100507
-equipId = 5020                  # Fia's Mist: the curse, to try it on those who were immune
-[ShopLineupParam 100511]
-copy = 100507
-equipId = 10030                 # Memory Stone: each makes room for one more spell
-[ShopLineupParam 100510]
-copy = 100507
-equipId = 33000000              # Glintstone Staff
+# ---- Where it is found ----
+# On the dead of the catacombs, in the place of a herb or a remedy, and where the game had the spells whose places ours take: nothing else is lost. The pact and the offering are Sellen's to sell,
+# as the two spells before them were; Rise lies in the Divine Tower of Liurnia, beside a princess who left her body there; the knot at the face under Stormveil; Fia's Mist stays with her champions
+[ItemLotParam_map 30020000]     # Stormfoot Catacombs, Limgrave: root resin
+lotItemId01 = 4910              # Shambling Horde
+lotItemCategory01 = 1
+lotItemNum01 = 1
+[ItemLotParam_map 30110010]     # Deathtouched Catacombs, Stormhill: a bloodrose
+lotItemId01 = 5030              # Barrow Guard
+lotItemCategory01 = 1
+lotItemNum01 = 1
+[ItemLotParam_map 30050040]     # Black Knife Catacombs, Liurnia: a dried liver
+lotItemId01 = 4900              # Bone Archers
+lotItemCategory01 = 1
+lotItemNum01 = 1
+[ItemLotParam_map 30386]        # the Tibia Mariner of Wyndham, Altus Plateau: Tibia's Summons
+lotItemId01 = 5110              # Grave Champions
+# where the spells were that are gone, and ours would turn up a second time or too early
+[ItemLotParam_map 40610]        # a scarab at the Siofra River: Great Oracular Bubble
+lotItemId01 = 8000              # Stonesword Key
+[ItemLotParam_map 1050540810]   # Mountaintops: Briars of Punishment
+lotItemId01 = 10909             # Great Grave Glovewort
+[ItemLotParam_enemy 438100012]  # what the Guilty may leave: Briars of Sin
+lotItemNum01-08 = 0
+[ShopLineupParam 100514]        # Kale: a note about the place where Sellen lives becomes the staff
+equipId = 33000000
 equipType = 0
-[ShopLineupParam 100513]
-copy = 100507
-equipId = 1190                  # Gravebound Knot
-equipType = 2
+value = 400
+mtrlId = -1
+eventFlag_forStock = 0
+eventFlag_forRelease = 0
+sellQuantity = -1
+setNum = 1
 
 # ---- What the player reads and sees ----
 [EquipParamGoods 4910]
@@ -409,7 +398,7 @@ caption = Four sentries of a barrow, buried with their spears so that they could
 [Text EquipParamGoods 5110]
 name = Grave Champions
 info = Raises two headless champions
-caption = Two knights who gave their heads for their lord's burial and never asked for them back. They stand where others would run.\n\nWhat was learned from a Deathroot cannot be unlearned.
+caption = Two knights who gave their heads for their lord's burial and never asked for them back. They stand where others would run.\n\nThe ferryman who had them has no more use for them.
 [Text EquipParamGoods 4480]
 name = Rise
 info = Raises the last foe you slew
@@ -452,6 +441,26 @@ show
 [SpEffectParam 90060]
 show
 [SpEffectParam 290000]
+show
+[SpEffectParam 290001]
+show
+[SpEffectParam 290002]
+show
+[SpEffectParam 290003]
+show
+[SpEffectParam 290004]
+show
+[SpEffectParam 290005]
+show
+[SpEffectParam 290006]
+show
+[SpEffectParam 290007]
+show
+[SpEffectParam 290008]
+show
+[SpEffectParam 290009]
+show
+[SpEffectParam 290010]
 show
 [SpEffectParam 1605000]
 show
@@ -504,4 +513,28 @@ show
 [ShopLineupParam 100501]
 show
 [ShopLineupParam 100520]
+show
+[ItemLotParam_map 30020000]
+show
+[ItemLotParam_map 30110010]
+show
+[ItemLotParam_map 30050040]
+show
+[ItemLotParam_map 30386]
+show
+[ItemLotParam_map 40610]
+show
+[ItemLotParam_map 1050540810]
+show
+[ItemLotParam_map 34110710]
+show
+[ItemLotParam_map 10000940]
+show
+[ItemLotParam_enemy 438100012]
+show
+[ShopLineupParam 100051]
+show
+[ShopLineupParam 100052]
+show
+[ShopLineupParam 100514]
 show

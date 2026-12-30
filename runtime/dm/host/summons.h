@@ -100,3 +100,22 @@ static uint16_t sm_spot_in(const pt_mem *m, uint64_t at, uint16_t from, uint16_t
 }
 // Each one's part of what the player lost: percent of it over all of them, rounded up; the last point of HP stays
 static int32_t sm_part(int32_t lost, int32_t percent, int n, int32_t hp) { int64_t all = (int64_t)lost * percent, by = 100ll * n; int64_t p = n > 0 && lost > 0 ? (all + by - 1) / by : 0; return hp <= 1 ? 0 : (int32_t)(p < hp - 1 ? p : hp - 1); }
+
+// ---------- What the character is made of ----------
+// Its eight attributes stand one after another in an object the player's own leads to (vigor, mind, endurance, strength, dexterity, intelligence, faith, arcane), its level a little after them.
+// They are known by how the game counts: the level is their sum less 79
+enum { SM_STATS = 9 };
+static int sm_stats_at(const pt_mem *m, uint64_t at, int32_t v[SM_STATS]) {   // 1: they are here. v: the eight, then the level
+    uint8_t b[0x30]; int32_t sum = 0; if (!at || pt_rd(m, at, b, sizeof b)) return 0;
+    for (int i = 0; i < 8; i++) { v[i] = (int32_t)pt_u32(b + i * 4); if (v[i] < 1 || v[i] > 99) return 0; sum += v[i]; }
+    v[8] = (int32_t)pt_u32(b + 0x2c); return v[8] >= 1 && v[8] == sum - 79;
+}
+static uint64_t sm_stats_find(const pt_mem *m, uint64_t player, uint16_t from, uint16_t to) {   // where, 0: nowhere. from, to: how far into the player's own object the way to it is looked for
+    int32_t v[SM_STATS]; for (uint32_t i = from; i < to; i += 8) { uint64_t p = sm_p(m, player + i); for (uint32_t k = 0x20; p && k <= 0x80; k += 4) if (sm_stats_at(m, p + k, v)) return p + k; }
+    return 0;
+}
+// How strong the called ones come: 0 to 10, as the game counts it, by the sum of some of these (bit n of of: v[n]): 0 up to lo, 10 from hi, in even steps between
+static int sm_level(const int32_t v[SM_STATS], uint16_t of, int lo, int hi, int32_t *sum) {
+    *sum = 0; for (int i = 0; i < SM_STATS; i++) if (of >> i & 1) *sum += v[i];
+    return *sum <= lo || hi <= lo ? 0 : *sum >= hi ? 10 : (*sum - lo) * 10 / (hi - lo);
+}

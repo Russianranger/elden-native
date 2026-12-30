@@ -30,9 +30,32 @@ Both switches are under **Performance → Advanced → Advanced switches**. In p
 
 The aim is an overhaul of our own: FP that comes back over time, a necromancer whose undead stay and fight, and what we add after that. None of it comes from another mod. What makes it possible is a mod that is one small text file of rules ([rules.md](runtime/docs/reference/rules.md)). **Performance → Game → Mods → Import mod** takes the `.zip`. A newer version of the same rules replaces the older one.
 
+### The necromancer, second step (0.32.0, not tried on a device)
+
+Prepared while the first test is still to come, and to be changed by what that one shows.
+
+- **They grow with the character.** The game has eleven steps of strength for its own ashes. The undead take the step from intelligence and faith together: the first up to 24, the last from 104, one for every 8 between.
+- **The spells make demands and lie in the world.** Nothing of value is lost for them: each takes the place of a herb or a remedy on a body, or of a spell that no longer exists.
+
+| Spell | Intelligence / faith | Where |
+| --- | --- | --- |
+| Shambling Horde | 10 / 10 | Stormfoot Catacombs, Limgrave |
+| Last Offering | 12 / 10 | Sellen sells it |
+| Barrow Guard | 14 / 12 | Deathtouched Catacombs, Stormhill |
+| Gravebound Knot | | Stormveil Castle, at the face far below |
+| Bone Archers | 18 / 14 | Black Knife Catacombs, Liurnia |
+| Pact of the Grave | 20 / 16 | Sellen sells it |
+| Rise | 24 / 18 | Divine Tower of Liurnia, beside the body |
+| Grave Champions | 32 / 24 | The Tibia Mariner of Wyndham Ruins, Altus Plateau |
+| Fia's Mist | as in the game | Deeproot Depths, as in the game |
+
+- Kale sells a Glintstone Staff for 400 runes, for those who do not begin with one.
+- **For testing** there is a second mod, [necromancer-stock](runtime/dm/games/0400F5802371E000/rules/necromancer-stock/rules.txt) (`Everything-at-Kale.zip`), beside the first: Kale has everything for nothing, and nothing makes demands.
+- **The log says where the main thread's time goes**, once without the undead and once with eight or more of them out: 20 seconds each. This is to show what a crowd costs, and what else could be made cheaper. `python3 runtime/dm/tools/rules_digest.py LOG` sums up such a log.
+
 ### The necromancer, first test (0.31.0)
 
-[necromancer](runtime/dm/games/0400F5802371E000/rules/necromancer/rules.txt) contains everything of First steps. Where both are on, First steps is left out. Kale at the Church of Elleh has all of it for nothing, and nothing needs any stats. The spells take the places of others:
+[necromancer](https://github.com/Russianranger/elden-native/blob/41ea3b6b467c566a241c467a8fe9f325826c7fbd/runtime/dm/games/0400F5802371E000/rules/necromancer/rules.txt), as it was for this test, contains everything of First steps. Where both are on, First steps is left out. Kale at the Church of Elleh has all of it for nothing, and nothing needs any stats. The spells take the places of others:
 
 | Spell | FP | What it does | Was |
 | --- | --- | --- | --- |

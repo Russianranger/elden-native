@@ -25,6 +25,8 @@ static const ru_table ru_tables[] = {
     {"NpcThinkParam", "NPC_THINK_PARAM_ST", 0xe4, -1, 0},
     {"EquipParamAccessory", "EQUIP_PARAM_ACCESSORY_ST", 0x60, -1, 0},
     {"Bullet", "BULLET_PARAM_ST", 0x110, -1, 0},
+    {"ItemLotParam_map", "ITEMLOT_PARAM_ST", 0x98, 30170, 0},           // what lies in the world and what bosses leave
+    {"ItemLotParam_enemy", "ITEMLOT_PARAM_ST", 0x98, 366100000, 0},      // what every other enemy leaves
 };
 enum { RU_TABLES = sizeof ru_tables / sizeof ru_tables[0] };
 // The fields a rule can name: only those used so far, a name and its place in the row each. The tables' order is ru_tables'
@@ -72,6 +74,13 @@ static const pt_field ru_fields[] = {
     {"SpEffectParam", "effectTargetFriendlyTarget", 0x16c, PT_BIT, 1, 0x390}, {"SpEffectParam", "effectTargetSelfTarget", 0x16c, PT_BIT, 2, 0x390},
     {"SpEffectParam", "isWaitModeDelete", 0x16c, PT_BIT, 6, 0x390}, {"SpEffectParam", "isMaxHpExpression", 0x352, PT_BIT, 4, 0x390}, {"SpEffectParam", "behaviorId", 0x98, PT_S32, 0, 0x390},
     {"SpEffectParam", "dmypolyId", 0x16e, PT_S16, 0, 0x390}, {"SpEffectParam", "invocationConditionsStateChange3", 0x2bc, PT_U16, 0, 0x390},
+    {"SpEffectParam", "physicsAttackPowerRate", 0x48, PT_F32, 0, 0x390}, {"SpEffectParam", "magicAttackPowerRate", 0x4c, PT_F32, 0, 0x390},
+    {"SpEffectParam", "fireAttackPowerRate", 0x50, PT_F32, 0, 0x390}, {"SpEffectParam", "thunderAttackPowerRate", 0x54, PT_F32, 0, 0x390},
+    {"SpEffectParam", "darkAttackPowerRate", 0x1e0, PT_F32, 0, 0x390}, {"SpEffectParam", "physicsDiffenceRate", 0x68, PT_F32, 0, 0x390},
+    {"SpEffectParam", "magicDiffenceRate", 0x6c, PT_F32, 0, 0x390}, {"SpEffectParam", "fireDiffenceRate", 0x70, PT_F32, 0, 0x390},
+    {"SpEffectParam", "thunderDiffenceRate", 0x74, PT_F32, 0, 0x390}, {"SpEffectParam", "darkDiffenceRate", 0x1d4, PT_F32, 0, 0x390},
+    {"SpEffectParam", "staminaAttackRate", 0xc8, PT_F32, 0, 0x390}, {"SpEffectParam", "saAttackPowerRate", 0x334, PT_F32, 0, 0x390},
+    {"SpEffectParam", "toughnessDamageCutRate", 0x1b4, PT_F32, 0, 0x390}, {"SpEffectParam", "targetPriority", 0xf8, PT_F32, 0, 0x390},
     {"BuddyParam", "triggerSpEffectId", 0x4, PT_S32, 0, 0xa0}, {"BuddyParam", "npcParamId", 0x8, PT_S32, 0, 0xa0}, {"BuddyParam", "npcThinkParamId", 0xc, PT_S32, 0, 0xa0},
     {"BuddyParam", "x_offset", 0x18, PT_F32, 0, 0xa0}, {"BuddyParam", "z_offset", 0x1c, PT_F32, 0, 0xa0}, {"BuddyParam", "y_angle", 0x20, PT_F32, 0, 0xa0},
     {"BuddyParam", "appearOnAroundSekihi", 0x24, PT_U8, 0, 0xa0}, {"BuddyParam", "disablePCTargetShare", 0x25, PT_U8, 0, 0xa0}, {"BuddyParam", "pcFollowType", 0x26, PT_U8, 0, 0xa0},
@@ -172,10 +181,34 @@ static const pt_field ru_fields[] = {
     {"Bullet", "life", 0x10, PT_F32, 0, 0x110}, {"Bullet", "spEffectIDForShooter", 0x60, PT_S32, 0, 0x110}, {"Bullet", "HitBulletID", 0x68, PT_S32, 0, 0x110},
     {"Bullet", "spEffectId0", 0x6c, PT_S32, 0, 0x110}, {"Bullet", "spEffectId1", 0x70, PT_S32, 0, 0x110}, {"Bullet", "spEffectId2", 0x74, PT_S32, 0, 0x110},
     {"Bullet", "spEffectId3", 0x78, PT_S32, 0, 0x110}, {"Bullet", "spEffectId4", 0x7c, PT_S32, 0, 0x110}, {"Bullet", "numShoot", 0x80, PT_U16, 0, 0x110},
+    {"ItemLotParam_map", "lotItemId01", 0x0, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemId02", 0x4, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemId03", 0x8, PT_S32, 0, 0x98},
+    {"ItemLotParam_map", "lotItemId04", 0xc, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemId05", 0x10, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemId06", 0x14, PT_S32, 0, 0x98},
+    {"ItemLotParam_map", "lotItemId07", 0x18, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemId08", 0x1c, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemCategory01", 0x20, PT_S32, 0, 0x98},
+    {"ItemLotParam_map", "lotItemCategory02", 0x24, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemCategory03", 0x28, PT_S32, 0, 0x98},
+    {"ItemLotParam_map", "lotItemCategory04", 0x2c, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemCategory05", 0x30, PT_S32, 0, 0x98},
+    {"ItemLotParam_map", "lotItemCategory06", 0x34, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemCategory07", 0x38, PT_S32, 0, 0x98},
+    {"ItemLotParam_map", "lotItemCategory08", 0x3c, PT_S32, 0, 0x98}, {"ItemLotParam_map", "lotItemBasePoint01", 0x40, PT_U16, 0, 0x98},
+    {"ItemLotParam_map", "lotItemBasePoint02", 0x42, PT_U16, 0, 0x98}, {"ItemLotParam_map", "lotItemBasePoint03", 0x44, PT_U16, 0, 0x98},
+    {"ItemLotParam_map", "lotItemBasePoint04", 0x46, PT_U16, 0, 0x98}, {"ItemLotParam_map", "lotItemBasePoint05", 0x48, PT_U16, 0, 0x98},
+    {"ItemLotParam_map", "lotItemBasePoint06", 0x4a, PT_U16, 0, 0x98}, {"ItemLotParam_map", "lotItemBasePoint07", 0x4c, PT_U16, 0, 0x98},
+    {"ItemLotParam_map", "lotItemBasePoint08", 0x4e, PT_U16, 0, 0x98}, {"ItemLotParam_map", "getItemFlagId01", 0x60, PT_U32, 0, 0x98},
+    {"ItemLotParam_map", "getItemFlagId02", 0x64, PT_U32, 0, 0x98}, {"ItemLotParam_map", "getItemFlagId03", 0x68, PT_U32, 0, 0x98},
+    {"ItemLotParam_map", "getItemFlagId04", 0x6c, PT_U32, 0, 0x98}, {"ItemLotParam_map", "getItemFlagId05", 0x70, PT_U32, 0, 0x98},
+    {"ItemLotParam_map", "getItemFlagId06", 0x74, PT_U32, 0, 0x98}, {"ItemLotParam_map", "getItemFlagId07", 0x78, PT_U32, 0, 0x98},
+    {"ItemLotParam_map", "getItemFlagId08", 0x7c, PT_U32, 0, 0x98}, {"ItemLotParam_map", "getItemFlagId", 0x80, PT_U32, 0, 0x98},
+    {"ItemLotParam_map", "lotItem_Rarity", 0x89, PT_S8, 0, 0x98}, {"ItemLotParam_map", "lotItemNum01", 0x8a, PT_U8, 0, 0x98}, {"ItemLotParam_map", "lotItemNum02", 0x8b, PT_U8, 0, 0x98},
+    {"ItemLotParam_map", "lotItemNum03", 0x8c, PT_U8, 0, 0x98}, {"ItemLotParam_map", "lotItemNum04", 0x8d, PT_U8, 0, 0x98}, {"ItemLotParam_map", "lotItemNum05", 0x8e, PT_U8, 0, 0x98},
+    {"ItemLotParam_map", "lotItemNum06", 0x8f, PT_U8, 0, 0x98}, {"ItemLotParam_map", "lotItemNum07", 0x90, PT_U8, 0, 0x98}, {"ItemLotParam_map", "lotItemNum08", 0x91, PT_U8, 0, 0x98},
+    {"ItemLotParam_map", "GameClearOffset", 0x94, PT_S8, 0, 0x98},
 };
 enum { RU_FIELDS = sizeof ru_fields / sizeof ru_fields[0] };
 static int ru_table_at(const char *name, size_t n) { for (int i = 0; i < RU_TABLES; i++) if (strlen(ru_tables[i].name) == n && !strncmp(ru_tables[i].name, name, n)) return i; return -1; }
+static int ru_has(int table, const pt_field *f) {   // whether this is a field of the table. Tables of one type have the same: they stand under the first of them
+    if (!strcmp(f->table, ru_tables[table].name)) return 1;
+    for (int i = 0; i < table; i++) if (!strcmp(ru_tables[i].type, ru_tables[table].type) && !strcmp(f->table, ru_tables[i].name)) return 1;
+    return 0;
+}
 static const pt_field *ru_field(int table, const char *name, size_t n) {
-    for (int i = 0; i < RU_FIELDS; i++) if (!strcmp(ru_fields[i].table, ru_tables[table].name) && strlen(ru_fields[i].name) == n && !strncmp(ru_fields[i].name, name, n)) return &ru_fields[i];
+    for (int i = 0; i < RU_FIELDS; i++) if (ru_has(table, &ru_fields[i]) && strlen(ru_fields[i].name) == n && !strncmp(ru_fields[i].name, name, n)) return &ru_fields[i];
     return NULL;
 }

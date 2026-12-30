@@ -43,6 +43,7 @@ static void code_out(uint64_t off, const char *why) {   // the function around a
     g_out.fn[g_out.n++] = first; g_out.words += n;
     LOG("rules: code main+%#llx, %d instructions%s (%s)", (unsigned long long)first, n, whole == 2 ? ", a part of it" : whole ? "" : ", around the place", why); words_out(s, e);
 }
+void rl_code_at(uint64_t place, const char *why) { code_out(place, why); }
 typedef struct { uint32_t number; int n; uint64_t at[8]; } calls_t;
 static void call_hit(void *ctx, uint64_t off) {
     calls_t *c = ctx; uint64_t s = 0, e = 0; if (c->n < 8) c->at[c->n] = off; if (c->n++ >= 60) return;

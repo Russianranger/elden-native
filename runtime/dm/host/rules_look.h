@@ -9,6 +9,7 @@ void rl_tables(const ru_set *sets, int nsets, const ru_inst *x, int nx);   // "s
 int  rl_busy(void);                                                 // whether either is on: rl_step then wants to be called fifty times a second
 void rl_pages_open(void);                                           // before the host looks at the tables itself: the watched pages can be read until the next rl_step
 void rl_step(double t, uint64_t player);                            // t: seconds since the start; player: the address of the player's object, 0: there is none now
+void rl_code_at(uint64_t place, const char *why);                   // the function of main around this place, for the log, once
 void rl_moment(const ru_set *sets, int nsets, double t, uint64_t player, const char *why);   // a moment worth a look (FP was spent): the effects there and then, "show memory"
 
 // What a rules file has the host do with those the game has called for the player (hle_rules_summons.c)
@@ -18,6 +19,12 @@ void rs_need(uint8_t *need);                                        // the table
 void rs_before(const ru_mem *w, ru_inst *x, int nx);                // the tables as the game has them, before the first rule
 void rs_tables(const ru_mem *w, ru_inst *x, int nx);                // the rules are in them: at first, and each time they have moved
 void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]);   // t: seconds since the start; world: the object with every character; player: its own, 0: there is none now; hp: now and at most
+
+int  rs_out(void);                                                  // how many of them are out
+
+// Where the main thread's time goes (hle_rules_work.c)
+void rw_open(const ru_set *sets, int nsets);
+void rw_step(double t, double there, int out);                      // t: seconds since the start; there: for how many the player has been in the world, less than 0: is not; out: rs_out
 
 // Texts of a rules file (hle_rules_texts.c)
 void rules_walk(void (*run)(void *ctx, uint64_t lo, uint64_t hi), void *ctx);   // hle_rules.c: every run of pages the game has written in its private memory

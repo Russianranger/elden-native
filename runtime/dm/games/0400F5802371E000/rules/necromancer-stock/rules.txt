@@ -1,0 +1,83 @@
+rules 1
+name = Everything at Kale
+# For testing the necromancer, beside its own file: Kale at the Church of Elleh has all of it for nothing, and nothing makes demands on stats. Its folder has to come before the other's by name
+# (Everything-at-Kale.zip), as the first of two mods that change the same value wins. With this one off, the spells are only where they lie in the world.
+[ShopLineupParam 100507]
+equipId = 4910                  # Shambling Horde
+equipType = 3
+value = 0
+mtrlId = -1
+eventFlag_forStock = 0
+eventFlag_forRelease = 0
+sellQuantity = -1
+setNum = 1
+[ShopLineupParam 100514]
+copy = 100507
+equipId = 4900                  # Bone Archers
+[ShopLineupParam 100515]
+copy = 100507
+equipId = 5030                  # Barrow Guard
+[ShopLineupParam 100516]
+copy = 100507
+equipId = 5110                  # Grave Champions
+[ShopLineupParam 100517]
+copy = 100507
+equipId = 4460                  # Pact of the Grave
+[ShopLineupParam 100518]
+copy = 100507
+equipId = 4470                  # Last Offering
+[ShopLineupParam 100519]
+copy = 100507
+equipId = 4480                  # Rise
+[ShopLineupParam 100500]
+copy = 100507
+equipId = 5020                  # Fia's Mist
+[ShopLineupParam 100511]
+copy = 100507
+equipId = 10030                 # Memory Stone: each makes room for one more spell
+[ShopLineupParam 100510]
+copy = 100507
+equipId = 33000000              # Glintstone Staff
+equipType = 0
+[ShopLineupParam 100513]
+copy = 100507
+equipId = 1190                  # Gravebound Knot
+equipType = 2
+[Magic 4910]                    # Shambling Horde
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 4900]                    # Bone Archers
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 5030]                    # Barrow Guard
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 5110]                    # Grave Champions
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 4460]                    # Pact of the Grave
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 4470]                    # Last Offering
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 4480]                    # Rise
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[Magic 5020]                    # Fia's Mist
+requirementIntellect = 0
+requirementFaith = 0
+requirementLuck = 0
+[EquipParamWeapon 33000000]
+properStrength = 0
+properAgility = 0
+properMagic = 0
+properFaith = 0
+properLuck = 0

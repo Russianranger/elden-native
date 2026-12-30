@@ -224,13 +224,13 @@ static void turns_begin(double t) {
 // ---------- The tables move ----------
 // Ten times a second: are the rules still in the tables the game reads? What has been set back or is somewhere else now gets them again. While no player is there (hurry) the places where the
 // game keeps the tables' addresses are looked at a hundred times a second: a world that is loaded is made from the tables, and what it has made of them by then stays
-static struct { double next, since, again; int tries, looks; } g_mv;
+static struct { double next, since, again, hold; int tries, looks, holds; } g_mv;
 static int moved(void) { uint64_t at; for (int i = 0; i < g_nx; i++) if (g_x[i].holder && !plat_mem_read(g_x[i].holder, &at, 8) && at != g_x[i].t.at) return 1; return 0; }
 static void tables_step(double t, double t0, int bare, int hurry) {
     if (t < g_mv.next && !(hurry && !g_mv.since && moved())) return;
-    int back = 0, lost = 0, loose = 0; g_mv.next = t + 0.1; rl_pages_open();
+    int back = 0, lost = 0, loose = 0, bound = 1; g_mv.next = t + 0.1; rl_pages_open();
     for (int i = 0; i < g_nx; i++) {
-        ru_inst *x = &g_x[i]; uint64_t at = 0; pt_table q; int gone; loose |= g_held[x->name] && !x->holder;
+        ru_inst *x = &g_x[i]; uint64_t at = 0; pt_table q; int gone; loose |= g_held[x->name] && !x->holder; bound &= x->holder || g_held[x->name] || ru_tables[x->name].every;
         if (x->holder && !plat_mem_read(x->holder, &at, 8) && at != x->t.at) {   // the game has another one now
             if (at && !(at & 15) && dm_guest_as_contains((uintptr_t)at) && pt_look(&k_mem, at, &q) && !strcmp(q.type, x->t.type) && q.row_size == x->t.row_size && q.list && pt_sound(&k_mem, &q, g_room)) { x->t = q; x->set = 0; x->nmark = 0; back++; } else lost++;
         } else if ((gone = ru_gone(&k_mem, x))) {
@@ -239,12 +239,13 @@ static void tables_step(double t, double t0, int bare, int hurry) {
         }
     }
     if (loose && !lost && t > g_mv.again) { lost = 1; g_mv.again = t + (g_mv.looks++ < 60 ? hurry ? 0.3 : 1.5 : 30); }   // whole still, but no longer what the game holds: the new ones are on their way
+    if (!bound && !back && !lost && g_mv.holds < 6 && t > g_mv.hold) { if (g_mv.hold > 0) { lost = 1; g_mv.holds++; } g_mv.hold = t + (2 << g_mv.holds); }   // found before the game had noted where it is: without that place it would not be seen that the game has another one
     if (!back && !lost) return;
     if (!g_mv.since) g_mv.since = t;
     if (lost) {
         look(&g_look); if (!look_pick(&g_look, bare, 0)) { g_mv.next = t + (++g_mv.tries < 120 ? hurry ? 0.1 : 0.5 : 10); if (g_mv.tries == 120) LOG("[RED] rules: some of the game's tables are gone from its memory and have not come back: looked for more seldom now"); if (!back) { rl_tables(NULL, 0, g_x, g_nx); return; } }
         else { holders(0); one_each(0); g_mv.tries = 0; }
-        back = 0; for (int i = 0; i < g_nx; i++) back += !g_x[i].set; if (!back) return;
+        back = 0; for (int i = 0; i < g_nx; i++) back += !g_x[i].set; if (!back) { if (!loose) g_mv.since = 0; return; }
     }
     int turn = g_tn.on; if (turn) ru_back(&k_rw, g_x, g_nx, &g_tn.u);
     int n = apply_mods(1); if (turn) { int failed; ru_apply(g_tn.s, &k_rw, g_x, g_nx, g_tn.k / 2 + 1, &g_tn.u, &failed); }
@@ -276,7 +277,7 @@ static void *rules_run(void *arg) {
         if (row < 0) return NULL;
         memset(g_need, 1, sizeof g_need); sleep(30); double a = now_s(); look(&g_look); double b = now_s(); if (g_look.n) { look_pick(&g_look, 1, 1); look_log(&g_look, b - t0, b - a, 0); } return NULL;
     }
-    rs_open(g_set, g_nset, row < 0 ? NULL : &k_player[row].form); rs_need(g_need); int wanted = 0; for (int i = 0; i < RU_TABLES; i++) wanted += g_need[i];
+    rs_open(g_set, g_nset, row < 0 ? NULL : &k_player[row].form); rs_need(g_need); rw_open(g_set, g_nset); int wanted = 0; for (int i = 0; i < RU_TABLES; i++) wanted += g_need[i];
     for (int was = -1; wanted && !ready; ) {   // done when each is there and no more have come since the look before, or nothing has come for a while
         sleep(1); double a = now_s(); look(&g_look); double b = now_s(); bare = b - t0 > R_BARE_S; int all = look_pick(&g_look, bare, 0), same = g_look.n == was, late = b - t0 > R_GIVE_UP_S;
         if (same && (all || late)) { look_pick(&g_look, bare, 1); ready = g_nx > 0; look_log(&g_look, b - t0, b - a, every); if (!ready) { LOG("[RED] rules: none of the tables was found: no rule for them applies"); break; } }
@@ -299,7 +300,7 @@ static void *rules_run(void *arg) {
             if (!seen) { seen = 1; came = came_at = said = t; LOG("rules: the player %.0f s after the start: HP %d of %d, FP %d of %d", t - t0, h[0], h[1], f[0], f[1]); }
             int32_t add = ru_fp_step(&fp, regen, wait, f[0], f[1], t - last); if (add > 0) { if (dm_guest_heap_swap32(at, (uint32_t)f[0], (uint32_t)(f[0] + add))) { given += add; f[0] += add; } else fp.last = f[0]; }   // (not when the game changed it in between)
         }
-        last = t; rl_step(t - t0, there ? who[1] : 0); if (ready) rs_step(t - t0, who[0], who[1], hp);
+        last = t; rl_step(t - t0, there ? who[1] : 0); if (ready) rs_step(t - t0, who[0], who[1], hp); rw_step(t - t0, there && seen ? t - came_at : -1, rs_out());
         if (ready && there && t - came_at > 3) rt_step(t, g_set, g_nset, &k_rw, g_x, g_nx, g_piece, R_PIECE);
         if (seen && regen > 0 && t - said > 300) { LOG("rules: %ld FP came back in %.0f s, HP %d of %d, FP %d of %d now", given, t - said, h[0], h[1], f[0], f[1]); said = t; given = 0; }
         if (seen && came && t - came > begin) { came = 0; rl_moment(g_set, g_nset, t - t0, who[1], "in the world"); if (levels && !dm_er_quality_log(ru_quality)) LOG("rules: the game's picture settings are not where they are in the version known here"); if (turns) turns_begin(t); }

@@ -10,12 +10,16 @@ static inline int64_t cf_s32(const uint8_t *p) { int32_t v; memcpy(&v, p, 4); re
 
 // The table is the module's .eh_frame_hdr, which its MOD0 header names: a pair for each function, sorted, its start and its entry in .eh_frame, both counted from the table.
 // 0: the module has none of the usual form, and nothing is known about where functions begin
+static int cf_open_at(cf_code *c, const uint8_t *img, uint64_t size, uint64_t text, uint64_t hdr) {   // where the table is known otherwise: a library of the system's names it in its headers
+    memset(c, 0, sizeof *c); c->img = img; c->size = size; c->text = text;
+    if (hdr > size || hdr + 12 > size || img[hdr] != 1 || img[hdr + 1] != 0x1b || img[hdr + 2] != 3 || img[hdr + 3] != 0x3b) return 0;
+    uint64_t n = cf_u32(img + hdr + 8); if (!n || n > (size - hdr - 12) / 8) return 0;
+    c->hdr = hdr; c->n = (uint32_t)n; return 1;
+}
 static int cf_open(cf_code *c, const uint8_t *img, uint64_t size, uint64_t text) {
     memset(c, 0, sizeof *c); c->img = img; c->size = size; c->text = text; if (size < 8) return 0;
     uint64_t mod = cf_u32(img + 4); if (mod + 0x1c > size || memcmp(img + mod, "MOD0", 4)) return 0;
-    uint64_t hdr = mod + (uint64_t)cf_s32(img + mod + 0x10); if (hdr > size || hdr + 12 > size || img[hdr] != 1 || img[hdr + 1] != 0x1b || img[hdr + 2] != 3 || img[hdr + 3] != 0x3b) return 0;
-    uint64_t n = cf_u32(img + hdr + 8); if (!n || n > (size - hdr - 12) / 8) return 0;
-    c->hdr = hdr; c->n = (uint32_t)n; return 1;
+    return cf_open_at(c, img, size, text, mod + (uint64_t)cf_s32(img + mod + 0x10));
 }
 static uint64_t cf_start(const cf_code *c, uint32_t i) { return c->hdr + (uint64_t)cf_s32(c->img + c->hdr + 12 + (uint64_t)i * 8); }
 // The function that holds this place: its start and end. 0: none does (padding, or the rewriter's own code)

@@ -59,7 +59,13 @@ int main(void) {
 
     // a fifth of 100 on four of them, on 17, on none; one HP stays
     assert(sm_part(100, 20, 4, 90) == 5 && sm_part(100, 20, 17, 90) == 2 && sm_part(3, 20, 7, 90) == 1 && sm_part(1000, 100, 1, 90) == 89 && !sm_part(100, 20, 0, 90) && !sm_part(100, 20, 4, 1) && !sm_part(0, 20, 4, 90) && !sm_part(-5, 20, 4, 90));
+    // what the character is made of: an object the player's leads to, with eight numbers whose sum is the level and 79 more; another object before it does not count that way
+    static const int32_t made[] = {10, 13, 10, 12, 12, 9, 14, 9}; int32_t v9[SM_STATS], sum; uint32_t wrong = room(0x200), data = room(0x200); assert(!sm_stats_find(&M, P, 0x400, 0x900)); wa(PLAYER + 0x500, wrong); wa(PLAYER + 0x5a8, data);
+    for (int i = 0; i < 8; i++) { w32(wrong + 0x3c + (uint32_t)i * 4, 20); w32(data + 0x3c + (uint32_t)i * 4, (uint32_t)made[i]); } w32(wrong + 0x68, 80); w32(data + 0x68, 10); uint64_t st = sm_stats_find(&M, P, 0x400, 0x900);
+    assert(st == BASE + data + 0x3c && sm_stats_at(&M, st, v9) && v9[5] == 9 && v9[6] == 14 && v9[8] == 10 && !sm_stats_at(&M, st + 4, v9) && !sm_stats_at(&M, 0, v9) && !sm_stats_find(&M, P, 0x400, 0x5a8)); w32(data + 0x68, 11); assert(!sm_stats_at(&M, st, v9));
+    w32(data + 0x68, 10); assert(sm_stats_at(&M, st, v9) && sm_level(v9, 1 << 5 | 1 << 6, 24, 104, &sum) == 0 && sum == 23); v9[5] = 32; assert(sm_level(v9, 1 << 5 | 1 << 6, 24, 104, &sum) == 2 && sum == 46); v9[6] = 71; assert(sm_level(v9, 1 << 5 | 1 << 6, 24, 104, &sum) == 9);
+    v9[6] = 72; assert(sm_level(v9, 1 << 5 | 1 << 6, 24, 104, &sum) == 10 && sm_level(v9, 1 << 8, 1, 150, &sum) == 0 && sum == 10 && sm_level(v9, 1 << 8, 5, 5, &sum) == 0);
     // memory at random: nothing is found and nothing is read outside
-    srand(5); for (int i = 0; i < 40; i++) { for (size_t j = 0; j < sizeof mem; j += 4) pt_w32(mem + j, rand() % 3 ? (uint32_t)rand() % 200 : BASE + ((uint32_t)rand() % sizeof mem & ~7u)); (void)sm_set_find(&M, &F, W, P, &s, buf, sizeof buf); (void)sm_all_find(&M, &F, W, P, buf, sizeof buf); (void)sm_caller_find(&M, &F, W, 200000, &k); (void)sm_effects(&M, &F, P, e, 8); }
+    srand(5); for (int i = 0; i < 40; i++) { for (size_t j = 0; j < sizeof mem; j += 4) pt_w32(mem + j, rand() % 3 ? (uint32_t)rand() % 200 : BASE + ((uint32_t)rand() % sizeof mem & ~7u)); (void)sm_set_find(&M, &F, W, P, &s, buf, sizeof buf); (void)sm_stats_find(&M, P, 0x400, 0x900); (void)sm_all_find(&M, &F, W, P, buf, sizeof buf); (void)sm_caller_find(&M, &F, W, 200000, &k); (void)sm_effects(&M, &F, P, e, 8); }
     puts("ok"); return 0;
 }

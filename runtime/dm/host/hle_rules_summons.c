@@ -7,19 +7,20 @@
 #include "dm.h"
 #include "rules_look.h"
 #include "summons.h"
+_Static_assert(SM_STATS == RU_STATS, "a rules file names what the game keeps");
 
 #if defined(__ANDROID__)
 enum { S_KINDS = 8, S_OUT = 96, S_EF = 256, S_SEEN = 4096, S_WAYS = 5, S_PLACES = 128 };
 typedef struct {
-    ru_deed d; int32_t group, cut; int on, own;                       // group: the trigger of its rows; cut: what its effect asks for in the game's own way now, -1: nothing; on: its effect is there; own: it can ask in that way
+    ru_deed d; int32_t group, cut; int on, own, bare;                       // group: the trigger of its rows; cut: what its effect asks for in the game's own way now, -1: nothing; on: its effect is there; own: it can ask in that way; bare: only without a level
     int want, nkind, nold; int32_t kind[S_KINDS], old[S_KINDS];       // how many come; their character rows; the triggers their rows had before the rules
     int32_t ways[S_WAYS]; double fired, put;                          // what makes an AI row one of a called one (k_ways); when its effect came; the last enemy (by its time) that was put into its row
 } deed;
 static const char *const k_ways[S_WAYS] = {"logicId", "isBuddyAI", "maxBackhomeDist", "backhomeDist", "backhomeBattleDist"};   // it follows the player, and does not go back to where it came from
 typedef struct { sm_chr c; double came, falls; } one_out;   // falls: since when it is to, 0: it is not
 typedef struct { uint64_t me, hp_at; int32_t row, hp; } one_seen;
-static const sm_form *g_form; static deed g_d[RU_DEEDS]; static int g_nd, g_show, g_rise, g_most; static const ru_mem *g_w; static ru_inst *g_x; static int g_nx; static int32_t g_was[256][2]; static int g_nwas;
-static struct { uint64_t world, player, me, all; sm_set set; sm_caller c; uint16_t spot; int tries, fit; double next; } g_at;
+static const sm_form *g_form; static deed g_d[RU_DEEDS]; static int g_nd, g_show, g_rise, g_most, g_lv, g_lv_lo, g_lv_hi; static uint16_t g_lv_of; static const ru_mem *g_w; static ru_inst *g_x; static int g_nx; static int32_t g_was[256][2]; static int g_nwas;
+static struct { uint64_t world, player, me, all, stats; sm_set set; sm_caller c; uint16_t spot; int tries, fit; double next, looked; } g_at;   // stats: the character's attributes; looked: when they were last read
 static one_out g_out[S_OUT]; static int g_nout; static uint8_t g_place[S_PLACES * 0x10]; static uint32_t g_nplace; static one_seen g_seen[S_SEEN]; static uint8_t g_room[16 << 10];
 enum { C_NONE, C_GAME, C_ASK, C_WAIT };
 static struct { int st, direct, ikey, nkey, has_p, nleft, came; deed *q; double t0, t, asked; int32_t key[S_KINDS + 1]; float p[3]; uint64_t left[S_OUT]; } g_c;   // the call that is going on; t0: when it began, t: when this part of it did; left: those who have to be gone before it; came: how many of it have been seen at once
@@ -43,7 +44,7 @@ static void bytes_out(const char *what, uint64_t at, int n) {
 }
 
 void rs_open(const ru_set *sets, int nsets, const sm_form *form) {
-    g_form = form; for (int i = 0; i < nsets; i++) { g_show |= sets[i].spirits; if (sets[i].most) g_most = sets[i].most; for (int k = 0; k < sets[i].ndeed && g_nd < RU_DEEDS; k++) { g_d[g_nd++] = (deed){.d = sets[i].deed[k]}; g_rise |= sets[i].deed[k].what == RU_RISE; } }
+    g_form = form; for (int i = 0; i < nsets; i++) { g_show |= sets[i].spirits; if (sets[i].most) g_most = sets[i].most; if (sets[i].lv_of) { g_lv_of = sets[i].lv_of; g_lv_lo = sets[i].lv_lo; g_lv_hi = sets[i].lv_hi; } for (int k = 0; k < sets[i].ndeed && g_nd < RU_DEEDS; k++) { g_d[g_nd++] = (deed){.d = sets[i].deed[k]}; g_rise |= sets[i].deed[k].what == RU_RISE; } }
 }
 int rs_on(void) { return g_form && (g_nd || g_show); }
 void rs_need(uint8_t *need) { static const char *const t[] = {"BuddyParam", "BuddyStoneParam", "NpcParam", "NpcThinkParam", "SpEffectParam"}; for (int i = 0; rs_on() && i < 5; i++) need[ru_table_at(t[i], strlen(t[i]))] = 1; }
@@ -56,7 +57,7 @@ void rs_tables(const ru_mem *w, ru_inst *x, int nx) {   // the rules are in them
     g_w = w; g_x = x; g_nx = nx; ru_inst *b = tb("BuddyParam"), *e = tb("SpEffectParam"), *th = tb("NpcThinkParam"); if (!b) return;
     const pt_field *ft = ru_field(b->name, "triggerSpEffectId", 17), *fk = ru_field(b->name, "npcParamId", 10);
     for (int i = 0; i < g_nd; i++) {
-        deed *q = &g_d[i]; q->want = q->nkind = q->nold = 0; q->put = 0; if (q->d.what != RU_CALL && q->d.what != RU_RISE) continue;
+        deed *q = &g_d[i]; q->want = q->nkind = q->nold = q->bare = 0; q->put = 0; if (q->d.what != RU_CALL && q->d.what != RU_RISE) continue;
         q->group = q->d.what == RU_CALL ? q->d.to : get(b, q->d.to, "triggerSpEffectId", 0);
         for (uint32_t k = 0; k < b->t.rows; k++) {
             uint64_t row = ru_at(&b->t, k); int32_t id, kind; if ((int32_t)ru_val(w->m, row, ft) != q->group || (kind = (int32_t)ru_val(w->m, row, fk)) <= 0) continue;
@@ -75,6 +76,7 @@ static void look_for(double t) {
     if (!g_at.fit && ef && sm_effects_fit(m, g_form, g_at.player, &ef->t)) { g_at.fit = 1; SAY("rules: the called ones: the player's effects can be read"); }
     if (!g_at.set.slots && sm_set_find(m, g_form, g_at.world, g_at.player, &g_at.set, g_room, sizeof g_room)) SAY("rules: the called ones: the game has %u places for them", g_at.set.n);
     if (g_rise && !g_at.all && (g_at.all = sm_all_find(m, g_form, g_at.world, g_at.player, g_room, sizeof g_room))) SAY("rules: the called ones: the list of every character is at +%#llx", (unsigned long long)(g_at.all - g_at.world));
+    if (g_lv_of && !g_at.stats && (g_at.stats = sm_stats_find(m, g_at.player, 0x400, 0x900))) SAY("rules: the called ones: the character's attributes are found");
     if (!g_at.c.ask) {
         int r = sm_caller_find(m, g_form, g_at.world, key, &g_at.c);
         if (r == 2) {
@@ -89,8 +91,19 @@ static void look_for(double t) {
         if (g_at.tries < 3 && !r && o) bytes_out("the first of its tree", sm_p(m, o + 8), 0x60);
     }
     all = g_at.fit && g_at.set.slots && g_at.c.ask && (!g_rise || g_at.all);
+    if (g_lv_of && !g_at.stats && g_at.tries == 8) LOG("[RED] rules: the called ones: the character's attributes are not found in this version of the game: they come at level %d", g_lv);
     if (!all && g_at.tries == 8) { LOG("[RED] rules: the called ones: not found in this version of the game:%s%s%s%s", g_at.fit ? "" : " the player's effects,", g_at.set.slots ? "" : " their set,", g_at.c.ask ? "" : " what calls them,", g_rise && !g_at.all ? " the list of every character," : ""); bytes_out("around the player's address", g_at.world + g_form->player - 0x40, 0x100); }
 }
+
+// ---------- How strong they come ----------
+// The last two digits of a call are the level (0 to 10): the group's rows name an effect for each, which makes them stronger
+static void level_step(double t) {
+    int32_t v[SM_STATS], sum; char s[160] = ""; if (!g_lv_of || !g_at.stats || t < g_at.looked + 1 || !sm_stats_at(g_w->m, g_at.stats, v)) return;
+    int lv = sm_level(v, g_lv_of, g_lv_lo, g_lv_hi, &sum), first = !g_at.looked; g_at.looked = t; if (lv == g_lv && !first) return;
+    g_lv = lv; for (int i = 0; i < SM_STATS; i++) if (g_lv_of >> i & 1) ru_add(s, sizeof s, "%s%s %d", s[0] ? " + " : "", ru_stats[i], v[i]);
+    SAY("rules: %.1f s: %s = %d: the called ones come at level %d of 10", t, s, sum, lv);
+}
+static int32_t of_group(int32_t v) { return v > 0 ? v / 100 * 100 : v; }   // a call without its level
 
 // ---------- Those who are out ----------
 static int is_of(const deed *q, int32_t row) { for (int i = 0; i < q->nkind; i++) if (q->kind[i] == row) return 1; return 0; }
@@ -115,6 +128,14 @@ static void out_step(double t) {
         g_out[g_nout++] = o;
     }
     for (int k = 0; k < nwas; k++) if (was[k].c.me) SAY_OUT("rules: %.1f s: %d is gone after %.0f s%s", t, was[k].c.row, t - was[k].came, was[k].falls ? ", as it was to" : "");
+}
+int rs_out(void) { return out_now(NULL, 0, EVER); }
+static void out_said(double t) {   // now and then how many are out, for the frame rate beside it in the log
+    static double next; static int told, was; int n = out_now(NULL, 0, EVER), k = 0; int32_t kind[S_KINDS * 2]; char b[200] = ""; if (t < next || n == was || told >= 200) return;
+    next = t + 5; was = n; told++;
+    for (int i = 0; i < g_nout; i++) { int j = 0; if (g_out[i].falls) continue; while (j < k && kind[j] != g_out[i].c.row) j++; if (j == k && k < S_KINDS * 2) kind[k++] = g_out[i].c.row; }
+    for (int j = 0; j < k; j++) { int c = 0; for (int i = 0; i < g_nout; i++) c += !g_out[i].falls && g_out[i].c.row == kind[j]; ru_add(b, sizeof b, "%s%d x %d", j ? ", " : ": ", c, kind[j]); }
+    LOG("rules: %.1f s: %d are out now%s", t, n, b);
 }
 static int fall(one_out *o, double t) {   // to its last point of HP, the game's own effect on it takes that one (the file's: HP that wither), or out_step after a while
     for (int i = 0; i < 3 && !o->falls; i++) { int32_t hp = sm_i(g_w->m, o->c.hp_at, 0); if (hp <= 1 || dm_guest_heap_swap32(o->c.hp_at, (uint32_t)hp, 1)) o->falls = t; }
@@ -166,19 +187,19 @@ static void c_no(void) { if (!g_works) g_direct_no++; }   // twice, and it is le
 static int still_there(void) { int n = 0; for (uint32_t i = 0; i < g_nplace; i++) for (int k = 0; k < g_c.nleft; k++) n += pt_u64(g_place + i * 0x10) == g_c.left[k]; return n; }
 static int go(one_out *o, double t) { int k = fall(o, t); if (k && g_c.nleft < S_OUT) g_c.left[g_c.nleft++] = o->c.me; return k; }
 static void c_ask(double t, int only_old) {
-    g_c.st = C_ASK; g_c.direct = 1; g_c.t = t; g_c.asked = 0; g_c.ikey = g_c.nkey = 0; if (!only_old) g_c.key[g_c.nkey++] = g_c.q->group;
-    for (int i = 0; i < g_c.q->nold && g_c.nkey <= S_KINDS; i++) if (sm_group(g_w->m, g_at.c.at, g_c.q->old[i])) g_c.key[g_c.nkey++] = g_c.q->old[i];   // the game has sorted its groups before the rules were in the table: these rows are still called by what they were
+    g_c.st = C_ASK; g_c.direct = 1; g_c.t = t; g_c.asked = 0; g_c.ikey = g_c.nkey = 0; if (!only_old) g_c.key[g_c.nkey++] = g_c.q->group + g_lv;
+    for (int i = 0; i < g_c.q->nold && g_c.nkey <= S_KINDS; i++) if (sm_group(g_w->m, g_at.c.at, g_c.q->old[i])) g_c.key[g_c.nkey++] = g_c.q->old[i] + g_lv;   // the game has sorted its groups before the rules were in the table: these rows are still called by what they were
     if (!g_c.nkey) g_c.st = C_WAIT;
 }
 static void call_begin(deed *q, double t) {
     one_out *o; g_c.q = q; g_c.t0 = q->fired; g_c.t = t; g_c.direct = g_c.nleft = g_c.came = 0; g_c.has_p = sm_spot(g_w->m, g_form, g_at.player, g_c.p);
     int most = g_at.set.n && (!g_most || g_most > (int)g_at.set.n) ? (int)g_at.set.n : g_most;   // no more than the game has places for
     for (uint32_t i = 0; i < g_nplace && g_c.nleft < S_OUT; i++) { sm_chr c; if (sm_chr_at(g_w->m, g_form, pt_u64(g_place + i * 0x10), &c) && c.hp <= 0 && is_of(q, c.row)) g_c.left[g_c.nleft++] = c.me; }   // its dead who still lie there
-    int there = out_now(q, 0, g_c.t0), others = out_now(NULL, 0, g_c.t0) - there, ask = g_at.c.ask && g_direct_no < 2, game = q->own && q->cut == q->group && !others && !there;   // (its effect has asked in the game's way, with nobody out)
+    int there = out_now(q, 0, g_c.t0), others = out_now(NULL, 0, g_c.t0) - there, ask = g_at.c.ask && g_direct_no < 2, game = q->own && of_group(q->cut) == q->group && !others && !there;   // (its effect has asked in the game's way, with nobody out)
     while (ask && !game && (o = weakest(q, 0, g_c.t0)) && go(o, t)) { }   // the group is called anew
     while (ask && !game && most && out_now(NULL, 0, EVER) + q->want > most && (o = weakest(NULL, 0, g_c.t0)) && go(o, t)) { }
     if (q->d.what == RU_RISE && !game) rise_put(q);
-    SAY("rules: %.1f s: %d on the player: group %d, %d of them (%d of it were out, %d others): %s", t, q->d.effect, q->group, q->want, there, others, game ? "the game's own way first" : ask ? "asked for directly" : "the game's own way alone");
+    SAY("rules: %.1f s: %d on the player: group %d, %d of them at level %d (%d of it were out, %d others): %s", t, q->d.effect, q->group, q->want, g_lv, there, others, game ? "the game's own way first" : ask ? "asked for directly" : "the game's own way alone");
     if (game) g_c.st = C_GAME; else if (ask) c_ask(t, 0); else g_c.st = C_WAIT;
 }
 static int32_t any_stone(void) {   // one the game has, by its ID in the map, for a call without any in reach
@@ -197,8 +218,8 @@ static void call_step(double t) {
     if (g_c.st == C_NONE) { if (g_nqueue) { deed *q = g_queue[0]; memmove(g_queue, g_queue + 1, sizeof g_queue[0] * (size_t)--g_nqueue); call_begin(q, t); } return; }
     int n = out_now(g_c.q, g_c.t0, EVER), ask = at && g_direct_no < 2; double d = t - g_c.t; if (n > g_c.came) g_c.came = n;
     if (g_c.st == C_GAME) {
-        int32_t now = sm_i(m, at, -1); if (n || (last == g_c.q->group && g_a.last_t >= g_c.t0 - 0.3)) { g_c.st = C_WAIT; g_c.t = t; return; }
-        if (d < (!ask || now == g_c.q->group ? 6 : sm_i(m, at + 0x18, 0) > 0 ? 2.5 : 0.8)) return;   // (without a stone in reach it is not to be expected)
+        int32_t now = sm_i(m, at, -1); if (n || (of_group(last) == g_c.q->group && g_a.last_t >= g_c.t0 - 0.3)) { g_c.st = C_WAIT; g_c.t = t; return; }
+        if (d < (!ask || of_group(now) == g_c.q->group ? 6 : sm_i(m, at + 0x18, 0) > 0 ? 2.5 : 0.8)) return;   // (without a stone in reach it is not to be expected)
         g_game_no++; SAY("rules: %.1f s: the game has not taken the call (waiting %d, last %d, stone in reach %d)", t, now, last, sm_i(m, at ? at + 0x18 : 0, 0));
         if (ask) c_ask(t, 0); else c_done(t, "");
     } else if (g_c.st == C_ASK) {
@@ -226,7 +247,11 @@ static void call_step(double t) {
 }
 static void cut_step(double t) {   // (a moment after a call, not at once: the effect may not have asked yet)
     ru_inst *e = NULL; int yes = g_at.c.ask && g_direct_no < 2 && (g_game_no || g_c.st > C_GAME || (g_c.st == C_GAME && t - g_c.t0 > 0.5) || out_now(NULL, 0, EVER) > 0);
-    for (int i = 0; i < g_nd; i++) { deed *q = &g_d[i]; int32_t v = yes ? -1 : q->group; if (q->own && q->cut != v && (e || (e = tb("SpEffectParam"))) && put(e, q->d.effect, "cycleOccurrenceSpEffectId", v)) q->cut = v; }
+    for (int i = 0; i < g_nd; i++) { 
+        deed *q = &g_d[i]; int32_t v = yes ? -1 : q->group + (q->bare ? 0 : g_lv); if (!q->own || q->cut == v || (!e && !(e = tb("SpEffectParam")))) continue;
+        if (v > q->group && !pt_row(g_w->m, &e->t, v)) { q->bare = 1; v = q->group; }   // (the game has an effect for each level of its own groups; not here, then)
+        if (put(e, q->d.effect, "cycleOccurrenceSpEffectId", v)) q->cut = v;
+    }
 }
 
 void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]) {
@@ -238,7 +263,7 @@ void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]) {
         g_at.world = world; g_at.player = player; g_at.next = t + 1; uint8_t b[8]; if (!pt_rd(g_w->m, player + g_form->handle, b, 8)) g_at.me = pt_u64(b);
     }
     if (t >= g_at.next && !(g_at.fit && g_at.set.slots && g_at.c.ask && (g_at.all || !g_rise))) look_for(t);
-    out_step(t); static sm_ef e[S_EF]; int n = sm_effects(g_w->m, g_form, player, e, S_EF), lost = last[1] == hp[1] && last[0] > hp[0] && last[0] <= last[1] ? last[0] - hp[0] : 0; last[0] = hp[0]; last[1] = hp[1];
+    level_step(t); out_step(t); static sm_ef e[S_EF]; int n = sm_effects(g_w->m, g_form, player, e, S_EF), lost = last[1] == hp[1] && last[0] > hp[0] && last[0] <= last[1] ? last[0] - hp[0] : 0; last[0] = hp[0]; last[1] = hp[1];
     for (int i = 0; i < g_nd; i++) {
         deed *q = &g_d[i]; int on = 0, first; for (int k = 0; k < n; k++) on |= e[k].id == q->d.effect;
         first = on && !q->on; q->on = on; if (first) q->fired = t;
@@ -251,6 +276,6 @@ void rs_step(double t, uint64_t world, uint64_t player, const int32_t hp[2]) {
         if (q->d.what == RU_RISE && g_dead.row && !out_now(q, 0, EVER) && !(g_c.st && g_c.q == q)) rise_put(q);   // ahead of the spell, so that the game's own way raises it as well
     }
     if (g_rise) deaths_step(t);
-    call_step(t); cut_step(t);
+    call_step(t); cut_step(t); out_said(t);
 }
 #endif
